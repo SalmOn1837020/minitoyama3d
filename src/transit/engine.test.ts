@@ -8,6 +8,7 @@ import {
   computeStationDepartures,
   isServiceActive,
   pointAlongShape,
+  resolveTripRealtime,
   snapToShape,
   type ToyamaDataset,
 } from './engine.ts';
@@ -333,4 +334,98 @@ test('buildShareUrl and parseShareState round-trip camera, time, lighting, weath
   assert.equal(parsed.camera.zoom, 13.45);
   assert.equal(parsed.camera.pitch, 64);
   assert.equal(parsed.camera.bearing, 118);
+});
+
+test('live GTFS-RT derives real-time delay from StopTimeEvent.time and projects vehicles smoothly forward along the track', () => {
+  const sampleTrip = dataset.trips.find(
+    (t) => t.line === 'tram_12' && t.service === 'tram:平日' && t.stops.length >= 8 && t.start <= 8 * 3600 && t.end >= 8 * 3600,
+  );
+  assert.ok(sampleTrip, 'Expected an active weekday Toyama Tram trip at 08:00');
+  const shape = dataset.shapes[sampleTrip.shapeId];
+  const cum = shapeIndex.get(sampleTrip.shapeId)!;
+
+  // Place GPS anchor just past stop index 2, heading toward stop index 3 (1-based stopSequence = 4)
+  const prevStop = sampleTrip.stops[2];
+  const targetStop = sampleTrip.stops[3];
+  const anchorAlong = prevStop[2] + Math.min(40, (targetStop[2] - prevStop[2]) * 0.25);
+  const anchorPt = pointAlongShape(shape.coords, cum, anchorAlong);
+
+  const dayStartMs = Date.parse('2026-06-08T00:00:00+09:00');
+  const delaySec = 240; // +4 min late, encoded via predicted arrival.time only (like buscatch.jp)
+  const predArrEpochSec = Math.floor((dayStartMs + (targetStop[0] + delaySec) * 1000) / 1000);
+  const anchorEpochSec = predArrEpochSec - 45;
+
+  const rtInfo = resolveTripRealtime(sampleTrip, {
+    feed: 'tram',
+    tripId: sampleTrip.id,
+    routeId: '',
+    delay: 0,
+    stopDelays: [{ stopId: '', stopSequence: 4, time: predArrEpochSec }],
+  });
+  assert.equal(rtInfo.delaySec, delaySec, 'Expected +240s delay derived from predicted arrival epoch');
+
+  const rt = {
+    fetchedAt: anchorEpochSec * 1000,
+    feedTimestamp: anchorEpochSec,
+    vehicles: [
+      {
+        id: 'tram:live_proj_test',
+        feed: 'tram' as const,
+        tripId: sampleTrip.id,
+        routeId: '',
+        vehicleId: 'live_proj_test',
+        label: '9001',
+        lat: anchorPt.lat,
+        lng: anchorPt.lng,
+        stopSequence: 4,
+        status: 2,
+        timestamp: anchorEpochSec,
+      },
+    ],
+    tripUpdates: [
+      {
+        feed: 'tram' as const,
+        tripId: sampleTrip.id,
+        routeId: '',
+        delay: 0,
+        stopDelays: [{ stopId: '', stopSequence: 4, time: predArrEpochSec }],
+      },
+    ],
+  };
+
+  const atFix = computeActiveVehicles({
+    dataset,
+    shapeIndex,
+    tripById,
+    lineByCode,
+    epochMs: anchorEpochSec * 1000,
+    rt,
+    liveMode: true,
+    visibleLines: new Set([sampleTrip.line]),
+  }).find((v) => v.tripId === sampleTrip.id);
+
+  const after25s = computeActiveVehicles({
+    dataset,
+    shapeIndex,
+    tripById,
+    lineByCode,
+    epochMs: (anchorEpochSec + 25) * 1000,
+    rt,
+    liveMode: true,
+    visibleLines: new Set([sampleTrip.line]),
+  }).find((v) => v.tripId === sampleTrip.id);
+
+  assert.ok(atFix && after25s, 'Expected projected live vehicle at both timestamps');
+  assert.equal(after25s.delaySec, delaySec);
+
+  const along0 = snapToShape(shape.coords, cum, atFix.lng, atFix.lat).along;
+  const along25 = snapToShape(shape.coords, cum, after25s.lng, after25s.lat).along;
+  assert.ok(
+    along25 > along0 + 30,
+    `Expected live tram to advance smoothly along track over 25s (got ${along0.toFixed(1)}m -> ${along25.toFixed(1)}m)`,
+  );
+  assert.ok(
+    along25 <= targetStop[2] + 5,
+    `Expected projected tram not to overshoot target stop before predicted arrival`,
+  );
 });

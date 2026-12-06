@@ -1,4 +1,4 @@
-import type { RtFeedKey, RtSnapshot, RtVehicle } from './decodeGtfsRt.ts';
+import type { RtFeedKey, RtSnapshot, RtTripUpdate, RtVehicle } from './decodeGtfsRt.ts';
 
 export type VehicleType = 'flight' | 'shinkansen' | 'rail' | 'tram' | 'bus';
 
@@ -142,10 +142,13 @@ export function snapToShape(
   cum: number[],
   lng: number,
   lat: number,
+  minAlong = 0,
+  maxAlong = Infinity,
 ): { lng: number; lat: number; bearing: number; along: number; distanceMeters: number } {
   let bestDist = Infinity;
-  let bestAlong = 0;
+  let bestAlong = minAlong;
   for (let i = 0; i < coords.length - 1; i++) {
+    if (cum[i + 1] < minAlong || cum[i] > maxAlong) continue;
     const [x1, y1] = coords[i];
     const [x2, y2] = coords[i + 1];
     const segDx = (x2 - x1) * METERS_PER_LNG;
@@ -272,6 +275,116 @@ function interpolateTrip(
   return null;
 }
 
+function wrapDayDiff(diffSec: number): number {
+  if (diffSec < -43200) return diffSec + 86400;
+  if (diffSec > 43200) return diffSec - 86400;
+  return diffSec;
+}
+
+/** Resolve live delay (sec) and per-stop predicted JST times from a GTFS-RT TripUpdate. */
+export function resolveTripRealtime(
+  trip: TransitTrip,
+  tu: RtTripUpdate | undefined,
+): { delaySec: number; stopTimeByIdx: Map<number, number> } {
+  const stopTimeByIdx = new Map<number, number>();
+  if (!tu) return { delaySec: 0, stopTimeByIdx };
+
+  let derivedDelay: number | undefined;
+  for (const stu of tu.stopDelays) {
+    const idx = stu.stopSequence - 1;
+    if (idx < 0 || idx >= trip.stops.length) continue;
+    if (stu.time !== undefined) {
+      const predSec = getJstParts(stu.time * 1000).secOfDay;
+      stopTimeByIdx.set(idx, predSec);
+      if (derivedDelay === undefined) {
+        const diff = Math.round(wrapDayDiff(predSec - trip.stops[idx][0]));
+        derivedDelay = Math.max(-600, Math.min(7200, diff));
+      }
+    }
+    if (derivedDelay === undefined && stu.delay !== undefined) {
+      derivedDelay = stu.delay;
+    }
+  }
+
+  const delaySec = tu.delay !== 0 ? tu.delay : (derivedDelay ?? 0);
+  return { delaySec, stopTimeByIdx };
+}
+
+function speedBoundsMps(vehicleType: VehicleType): [number, number] {
+  if (vehicleType === 'tram') return [2.5, 11.0];
+  if (vehicleType === 'bus') return [2.5, 13.5];
+  return [4.0, 28.0];
+}
+
+/**
+ * Project a live GPS anchor smoothly forward along the trip's track polyline from
+ * `anchorEpochMs` to `nowEpochMs` (capped at 90s) so vehicles glide at 60fps along
+ * rails/roads instead of freezing and teleporting between GTFS-RT polls.
+ */
+function projectLiveAlong(
+  trip: TransitTrip,
+  vehicleType: VehicleType,
+  anchorAlong: number,
+  anchorEpochMs: number,
+  nowEpochMs: number,
+  status: number | undefined,
+  liveSpeedMps: number | undefined,
+  seqIdx: number,
+  stopTimeByIdx: Map<number, number>,
+): { along: number; stopped: boolean } {
+  const elapsedSec = Math.max(0, Math.min(90, (nowEpochMs - anchorEpochMs) / 1000));
+  if (elapsedSec <= 0) return { along: anchorAlong, stopped: status === 1 };
+
+  // When GPS reports STOPPED_AT, hold briefly at the stop before resuming forward projection
+  let remTime = status === 1 ? Math.max(0, elapsedSec - 20) : elapsedSec;
+  if (remTime <= 0) return { along: anchorAlong, stopped: true };
+
+  let idx = seqIdx >= 0 ? seqIdx : trip.stops.findIndex((s) => s[2] > anchorAlong + 15);
+  if (idx < 0) return { along: anchorAlong, stopped: true };
+  while (idx < trip.stops.length - 1 && trip.stops[idx][2] < anchorAlong - 15) idx++;
+
+  const [minSpd, maxSpd] = speedBoundsMps(vehicleType);
+  const anchorSec = getJstParts(anchorEpochMs).secOfDay;
+  let curAlong = anchorAlong;
+  let firstSeg = true;
+
+  while (remTime > 0 && idx < trip.stops.length) {
+    const s = trip.stops[idx];
+    const dist = Math.max(0, s[2] - curAlong);
+
+    let speedMps: number;
+    if (firstSeg && typeof liveSpeedMps === 'number' && liveSpeedMps > 0.5) {
+      speedMps = liveSpeedMps;
+    } else if (firstSeg && stopTimeByIdx.has(idx) && dist > 10) {
+      const timeToStop = wrapDayDiff(stopTimeByIdx.get(idx)! - anchorSec);
+      speedMps = timeToStop > 5 ? dist / timeToStop : (minSpd + maxSpd) / 2;
+    } else {
+      const prev = trip.stops[Math.max(0, idx - 1)];
+      const segDist = Math.max(0, s[2] - prev[2]);
+      const segDur = Math.max(15, s[0] - prev[1]);
+      speedMps = segDist > 0 ? segDist / segDur : (minSpd + maxSpd) / 2;
+    }
+    speedMps = Math.max(minSpd, Math.min(maxSpd, speedMps));
+    firstSeg = false;
+
+    const travelTime = dist / speedMps;
+    if (remTime < travelTime) {
+      return { along: curAlong + speedMps * remTime, stopped: false };
+    }
+
+    curAlong = s[2];
+    remTime -= travelTime;
+    const dwell = Math.max(15, s[1] - s[0]);
+    if (remTime <= dwell || idx === trip.stops.length - 1) {
+      return { along: curAlong, stopped: true };
+    }
+    remTime -= dwell;
+    idx++;
+  }
+
+  return { along: curAlong, stopped: true };
+}
+
 function fallbackLineForOrphan(v: RtVehicle): string {
   if (v.feed === 'manyosen') return 'manyosen';
   if (v.feed === 'bus') return 'chitetsu_bus';
@@ -302,13 +415,13 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
     if (isServiceActive(rule, ymd, dayOfWeek)) activeServices.add(key);
   }
 
-  const delayByTrip = new Map<string, number>();
+  const tuByTrip = new Map<string, RtTripUpdate>();
   const liveByTrip = new Map<string, RtVehicle>();
   const orphanLive: RtVehicle[] = [];
 
   if (liveMode && rt) {
     for (const tu of rt.tripUpdates) {
-      if (tu.tripId) delayByTrip.set(tu.tripId, tu.delay);
+      if (tu.tripId) tuByTrip.set(tu.tripId, tu);
     }
     for (const v of rt.vehicles) {
       if (v.tripId && tripById.has(v.tripId)) {
@@ -332,25 +445,61 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
     if (!lineMeta || !shape || !cum) continue;
 
     handledTrips.add(tripId);
-    const snapped = snapToShape(shape.coords, cum, v.lng, v.lat);
-    const delaySec = delayByTrip.get(tripId) ?? 0;
+    const { delaySec, stopTimeByIdx } = resolveTripRealtime(trip, tuByTrip.get(tripId));
+
+    // Constrain track snapping near v.stopSequence so loop / out-and-back routes never snap to the reverse track
+    const seqIdx =
+      typeof v.stopSequence === 'number' && v.stopSequence >= 1
+        ? Math.min(trip.stops.length - 1, v.stopSequence - 1)
+        : -1;
+    let snapped =
+      seqIdx >= 0
+        ? snapToShape(
+            shape.coords,
+            cum,
+            v.lng,
+            v.lat,
+            Math.max(0, trip.stops[Math.max(0, seqIdx - 1)][2] - 350),
+            trip.stops[Math.min(trip.stops.length - 1, seqIdx + 1)][2] + 350,
+          )
+        : snapToShape(shape.coords, cum, v.lng, v.lat);
+    if (snapped.distanceMeters >= 200) {
+      const fullSnap = snapToShape(shape.coords, cum, v.lng, v.lat);
+      if (fullSnap.distanceMeters < snapped.distanceMeters) snapped = fullSnap;
+    }
+
+    const useSnapped = snapped.distanceMeters < 180;
+    const anchorEpochMs = v.timestamp > 0 ? v.timestamp * 1000 : (rt?.fetchedAt ?? epochMs);
+    const projected = useSnapped
+      ? projectLiveAlong(
+          trip,
+          lineMeta.vehicleType,
+          snapped.along,
+          anchorEpochMs,
+          epochMs,
+          v.status,
+          v.speed,
+          seqIdx,
+          stopTimeByIdx,
+        )
+      : { along: snapped.along, stopped: v.status === 1 };
+    const projectedPt = useSnapped ? pointAlongShape(shape.coords, cum, projected.along) : null;
 
     let currentStop = dataset.stopNames[trip.stops[0][3]] ?? '';
     let nextStop = dataset.stopNames[trip.stops[trip.stops.length - 1][3]] ?? '';
     let nextIdx = 1;
     for (let i = 0; i < trip.stops.length; i++) {
-      if (trip.stops[i][2] <= snapped.along + 25) {
+      if (trip.stops[i][2] <= projected.along + 25) {
         currentStop = dataset.stopNames[trip.stops[i][3]] ?? '';
         nextIdx = Math.min(i + 1, trip.stops.length - 1);
         nextStop = dataset.stopNames[trip.stops[nextIdx][3]] ?? '';
       }
     }
-    const upcomingStops: UpcomingStop[] = trip.stops.slice(nextIdx, nextIdx + 4).map((s) => ({
+    const upcomingStops: UpcomingStop[] = trip.stops.slice(nextIdx, nextIdx + 4).map((s, offset) => ({
       name: dataset.stopNames[s[3]] ?? '',
-      arrSec: s[0] + delaySec,
+      arrSec: stopTimeByIdx.get(nextIdx + offset) ?? s[0] + delaySec,
     }));
 
-    const useSnapped = snapped.distanceMeters < 180;
     results.push({
       id: v.id || tripId,
       tripId,
@@ -358,9 +507,13 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       vehicleType: lineMeta.vehicleType,
       color: lineMeta.color,
       headsign: trip.headsign,
-      lng: useSnapped ? snapped.lng : v.lng,
-      lat: useSnapped ? snapped.lat : v.lat,
-      bearing: typeof v.bearing === 'number' && v.bearing > 0 ? v.bearing : snapped.bearing,
+      lng: projectedPt ? projectedPt.lng : v.lng,
+      lat: projectedPt ? projectedPt.lat : v.lat,
+      bearing: projectedPt
+        ? projectedPt.bearing
+        : typeof v.bearing === 'number' && v.bearing > 0
+          ? v.bearing
+          : snapped.bearing,
       altitudeMeters: 0,
       pitchDeg: 0,
       source: 'live',
@@ -369,7 +522,7 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       nextStop,
       upcomingStops,
       vehicleLabel: v.label || v.vehicleId,
-      stopped: v.status === 1,
+      stopped: projected.stopped,
     });
   }
 
@@ -410,7 +563,7 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
     const lineMeta = lineByCode.get(trip.line);
     if (!lineMeta) continue;
 
-    const delaySec = liveMode ? (delayByTrip.get(trip.id) ?? 0) : 0;
+    const delaySec = liveMode ? resolveTripRealtime(trip, tuByTrip.get(trip.id)).delaySec : 0;
     const effectiveSec = secOfDay - delaySec;
     if (effectiveSec < trip.start || effectiveSec > trip.end) continue;
 
@@ -471,10 +624,10 @@ export function computeStationDepartures(params: DepartureParams): StationDepart
     if (isServiceActive(rule, ymd, dayOfWeek)) activeServices.add(key);
   }
 
-  const delayByTrip = new Map<string, number>();
+  const tuByTrip = new Map<string, RtTripUpdate>();
   if (liveMode && rt) {
     for (const tu of rt.tripUpdates) {
-      if (tu.tripId) delayByTrip.set(tu.tripId, tu.delay);
+      if (tu.tripId) tuByTrip.set(tu.tripId, tu);
     }
   }
 
@@ -490,7 +643,9 @@ export function computeStationDepartures(params: DepartureParams): StationDepart
     const lineMeta = lineByCode.get(trip.line);
     if (!lineMeta) continue;
 
-    const delaySec = liveMode ? (delayByTrip.get(trip.id) ?? 0) : 0;
+    const { delaySec, stopTimeByIdx } = liveMode
+      ? resolveTripRealtime(trip, tuByTrip.get(trip.id))
+      : { delaySec: 0, stopTimeByIdx: new Map<number, number>() };
     // Quick time-bounds reject before scanning stops
     if (trip.end + delaySec < secOfDay - 30 || trip.start + delaySec > windowEnd) continue;
 
@@ -498,7 +653,7 @@ export function computeStationDepartures(params: DepartureParams): StationDepart
     for (let i = 0; i < trip.stops.length - 1; i++) {
       const stop = trip.stops[i];
       if (stop[3] !== targetIdx) continue;
-      const depSec = stop[1] + delaySec;
+      const depSec = stopTimeByIdx.get(i) ?? stop[1] + delaySec;
       if (depSec >= secOfDay - 30 && depSec <= windowEnd) {
         out.push({
           tripId: trip.id,

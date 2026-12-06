@@ -490,10 +490,10 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
         this.smoothMap.set(v.id, state);
       }
 
-      const alpha = v.source === 'live' ? 1 - Math.exp(-3.2 * dt) : 1 - Math.exp(-16 * dt);
+      const alpha = v.source === 'live' ? 1 - Math.exp(-5.0 * dt) : 1 - Math.exp(-16 * dt);
       const jumpSq = (v.lng - state.lng) ** 2 + (v.lat - state.lat) ** 2;
       const onRails = v.vehicleType === 'tram' || v.vehicleType === 'rail' || v.vehicleType === 'shinkansen';
-      if (jumpSq > 0.0004 || (onRails && v.source !== 'live')) {
+      if (jumpSq > 0.0025 || (onRails && v.source !== 'live')) {
         state.lng = v.lng;
         state.lat = v.lat;
         state.bearing = v.bearing;

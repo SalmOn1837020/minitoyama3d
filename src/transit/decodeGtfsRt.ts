@@ -19,12 +19,19 @@ export interface RtVehicle {
   timestamp: number;
 }
 
+export interface RtStopUpdate {
+  stopId: string;
+  stopSequence: number;
+  delay?: number;
+  time?: number;
+}
+
 export interface RtTripUpdate {
   feed?: RtFeedKey;
   tripId: string;
   routeId: string;
   delay: number;
-  stopDelays: Array<{ stopId: string; stopSequence: number; delay: number }>;
+  stopDelays: RtStopUpdate[];
 }
 
 export interface RtSnapshot {
@@ -69,12 +76,13 @@ function readPosition(pbf: Pbf): { lat: number; lng: number; bearing?: number; s
   return pos;
 }
 
-function readStopTimeEventDelay(pbf: Pbf): number | undefined {
-  const ev: { delay?: number } = {};
+function readStopTimeEvent(pbf: Pbf): { delay?: number; time?: number } {
+  const ev: { delay?: number; time?: number } = {};
   pbf.readMessage((tag, obj, p) => {
     if (tag === 1) obj.delay = p.readVarint(true);
+    else if (tag === 2) obj.time = p.readVarint();
   }, ev);
-  return ev.delay;
+  return ev;
 }
 
 export function decodeGtfsRtFeed(buffer: Uint8Array): {
@@ -151,23 +159,25 @@ export function decodeGtfsRtFeed(buffer: Uint8Array): {
               target.tripId = t.tripId;
               target.routeId = t.routeId;
             } else if (ttag === 2) {
-              const stu = { stopId: '', stopSequence: 0, delay: 0, hasDelay: false };
+              const stu: { stopId: string; stopSequence: number; delay?: number; time?: number } = {
+                stopId: '',
+                stopSequence: 0,
+              };
               tpPbf.readMessage((stag, st, spPbf) => {
                 if (stag === 1) st.stopSequence = spPbf.readVarint();
                 else if (stag === 4) st.stopId = spPbf.readString();
                 else if (stag === 2 || stag === 3) {
-                  const d = readStopTimeEventDelay(spPbf);
-                  if (d !== undefined && !st.hasDelay) {
-                    st.delay = d;
-                    st.hasDelay = true;
-                  }
+                  const ev = readStopTimeEvent(spPbf);
+                  if (ev.delay !== undefined && st.delay === undefined) st.delay = ev.delay;
+                  if (ev.time !== undefined && st.time === undefined) st.time = ev.time;
                 }
               }, stu);
-              if (stu.hasDelay) {
+              if (stu.delay !== undefined || stu.time !== undefined) {
                 target.stopDelays.push({
                   stopId: stu.stopId,
                   stopSequence: stu.stopSequence,
-                  delay: stu.delay,
+                  ...(stu.delay !== undefined ? { delay: stu.delay } : {}),
+                  ...(stu.time !== undefined ? { time: stu.time } : {}),
                 });
               }
             } else if (ttag === 5) {
@@ -175,7 +185,7 @@ export function decodeGtfsRtFeed(buffer: Uint8Array): {
             }
           }, tu);
           if (tu.tripId) {
-            if (tu.delay === 0 && tu.stopDelays.length > 0) {
+            if (tu.delay === 0 && tu.stopDelays.length > 0 && tu.stopDelays[0].delay !== undefined) {
               tu.delay = tu.stopDelays[0].delay;
             }
             ent.tripUpdate = tu;

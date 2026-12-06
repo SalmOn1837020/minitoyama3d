@@ -30,7 +30,7 @@ import {
 
 const MAPBOX_AUTH_MESSAGE =
   'Mapbox の認証に失敗しました。公開トークンの権限と、このサイトが許可 URL に含まれているかを確認してください。';
-const POLL_MS = 15_000;
+const POLL_MS = 8_000;
 const DELAY_THRESHOLD_SEC = 180;
 const HINT_STORAGE_KEY = 'minitoyama3d_hint_dismissed';
 type FollowMode = 'none' | 'overhead' | 'chase';
@@ -757,8 +757,9 @@ async function boot(): Promise<void> {
       const snap = (await res.json()) as RtSnapshot;
       rtSnapshot = snap;
       rtError = null;
-      const synced = formatClock(getJstParts(snap.fetchedAt).secOfDay);
-      feedStatusEl.textContent = `GTFS-RT 同期済 ${synced}`;
+      const feedSec = snap.feedTimestamp > 0 ? snap.feedTimestamp * 1000 : snap.fetchedAt;
+      const synced = formatClock(getJstParts(feedSec).secOfDay);
+      feedStatusEl.textContent = `GTFS-RT GPS ${synced}`;
       if (manual) showToast('最新の運行データを取得しました');
     } catch (err) {
       rtError = err instanceof Error ? err.message : '接続エラー';
@@ -1027,6 +1028,11 @@ async function boot(): Promise<void> {
   void refreshWeather();
   window.setInterval(() => void pollGtfsRt(), POLL_MS);
   window.setInterval(() => void refreshWeather(), 600_000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && liveMode) {
+      void pollGtfsRt();
+    }
+  });
 
   let lastUiUpdateMs = 0;
   let lastBoardUpdateMs = 0;
