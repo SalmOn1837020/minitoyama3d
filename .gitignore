@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.cloudflare/
+.wrangler/
+.hallmark/
+data/raw/
+*.log
+.DS_Store
+Thumbs.db

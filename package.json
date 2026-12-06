@@ -1,0 +1,26 @@
+{
+  "name": "3dminitoyama",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "data:build": "node scripts/build-gtfs.mjs",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "deploy": "cf deploy",
+    "test": "node --experimental-strip-types --test src/transit/engine.test.ts"
+  },
+  "dependencies": {
+    "maplibre-gl": "^5.3.0",
+    "pbf": "^4.0.1",
+    "three": "^0.175.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-rc.9",
+    "@types/three": "^0.175.0",
+    "cf": "^1.0.0-rc.7",
+    "typescript": "^5.8.2",
+    "vite": "^7.3.8"
+  }
+}
