@@ -82,7 +82,7 @@ export async function createToyamaMap(
       zoom: camera?.zoom ?? preset.zoom,
       pitch: camera?.pitch ?? preset.pitch,
       bearing: camera?.bearing ?? preset.bearing,
-      maxPitch: 80,
+      maxPitch: 85,
     });
   } catch {
     throw new Error('地図の描画を初期化できませんでした。');

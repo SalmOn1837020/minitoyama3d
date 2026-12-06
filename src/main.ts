@@ -9,7 +9,9 @@ import {
   computeLookAheadCenter,
   FollowCamera,
   getChaseEntryCamera,
+  WINDOW_SEAT_OFFSETS,
   type FollowMode,
+  type WindowSeat,
 } from './map/followCamera';
 import { resolveLightingPhase, type LightingMode } from './map/lighting';
 import { TramLayer } from './render/TramLayer';
@@ -138,9 +140,13 @@ async function boot(): Promise<void> {
   const followBarEl = getEl<HTMLDivElement>('follow-bar');
   const followSwatchEl = getEl<HTMLSpanElement>('follow-swatch');
   const followLabelEl = getEl<HTMLSpanElement>('follow-label');
-  const btnFollowFront = getEl<HTMLButtonElement>('btn-follow-front');
+  const chaseHudEl = getEl<HTMLDivElement>('chase-hud');
+  const chaseNextLabelEl = getEl<HTMLSpanElement>('chase-next-label');
+  const chaseNextStopEl = getEl<HTMLSpanElement>('chase-next-stop');
+  const chaseNextEtaEl = getEl<HTMLSpanElement>('chase-next-eta');
   const btnFollowSwitch = getEl<HTMLButtonElement>('btn-follow-switch');
   const btnFollowStop = getEl<HTMLButtonElement>('btn-follow-stop');
+  const seatButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-seat]')];
   const toastEl = getEl<HTMLDivElement>('toast');
   const btnRefresh = getEl<HTMLButtonElement>('btn-refresh');
   const btnAllLines = getEl<HTMLButtonElement>('btn-all-lines');
@@ -622,25 +628,55 @@ async function boot(): Promise<void> {
   }
 
   function updateFollowUi(): void {
+    const isChase = followMode === 'chase';
+    vehicleLayer.setChaseMode(isChase);
     btnFollow.classList.toggle('is-active', followMode === 'overhead');
     btnFollow.setAttribute('aria-pressed', String(followMode === 'overhead'));
-    btnChase.classList.toggle('is-active', followMode === 'chase');
-    btnChase.setAttribute('aria-pressed', String(followMode === 'chase'));
+    btnChase.classList.toggle('is-active', isChase);
+    btnChase.setAttribute('aria-pressed', String(isChase));
 
     const activeVehicle = selectedId ? displayedVehicles.find((v) => v.id === selectedId) : null;
     if (followMode !== 'none' && activeVehicle) {
       const lineName = lineByCode.get(activeVehicle.line)?.name ?? activeVehicle.line;
-      const statusText = activeVehicle.waitingSignalId
-        ? '信号待ち'
-        : activeVehicle.stopped
-          ? `${activeVehicle.currentStop} 停車`
-          : `次: ${activeVehicle.nextStop}`;
       followSwatchEl.dataset.line = activeVehicle.line;
-      followLabelEl.textContent = `${followMode === 'chase' ? '車窓' : '追尾'}: ${lineName} · ${statusText}`;
-      btnFollowSwitch.textContent = followMode === 'chase' ? '俯瞰へ' : '車窓へ';
-      btnFollowFront.hidden = followMode !== 'chase' || Math.abs(followCam.getBearingOffsetDeg()) <= 15;
+      if (isChase) {
+        followLabelEl.textContent = `${lineName} · ${activeVehicle.headsign}`;
+        btnFollowSwitch.textContent = '俯瞰へ';
+        btnFollowStop.textContent = '降車';
+        if (activeVehicle.waitingSignalId) {
+          chaseNextLabelEl.textContent = '信号待ち';
+          chaseNextStopEl.textContent = activeVehicle.waitingSignalName ?? '交差点信号';
+        } else if (activeVehicle.stopped) {
+          chaseNextLabelEl.textContent = '停車中';
+          chaseNextStopEl.textContent = activeVehicle.currentStop;
+        } else {
+          chaseNextLabelEl.textContent = 'つぎは';
+          chaseNextStopEl.textContent = activeVehicle.nextStop;
+        }
+        const nextEta = activeVehicle.upcomingStops[0]?.arrSec;
+        const delayTxt = activeVehicle.delaySec >= 60 ? ` (+${Math.round(activeVehicle.delaySec / 60)}分)` : '';
+        chaseNextEtaEl.textContent = nextEta !== undefined ? `${formatHm(nextEta)}${delayTxt}` : delayTxt.trim();
+        const activeSeat = followCam.getActiveSeat();
+        for (const btn of seatButtons) {
+          const match = btn.dataset.seat === activeSeat;
+          btn.classList.toggle('is-active', match);
+          btn.setAttribute('aria-pressed', String(match));
+        }
+        chaseHudEl.hidden = false;
+      } else {
+        const statusText = activeVehicle.waitingSignalId
+          ? '信号待ち'
+          : activeVehicle.stopped
+            ? `${activeVehicle.currentStop} 停車`
+            : `次: ${activeVehicle.nextStop}`;
+        followLabelEl.textContent = `俯瞰追尾: ${lineName} · ${statusText}`;
+        btnFollowSwitch.textContent = '車窓へ';
+        btnFollowStop.textContent = '解除';
+        chaseHudEl.hidden = true;
+      }
       followBarEl.hidden = false;
     } else {
+      chaseHudEl.hidden = true;
       followBarEl.hidden = true;
     }
   }
@@ -1051,7 +1087,6 @@ async function boot(): Promise<void> {
 
   function startFollow(mode: Exclude<FollowMode, 'none'>): void {
     if (!selectedId) return;
-    const prevMode = followMode;
     followMode = followMode === mode ? 'none' : mode;
     followCam.reset();
     enteringFollow = false;
@@ -1072,18 +1107,18 @@ async function boot(): Promise<void> {
           zoom: entry.zoom,
           pitch: entry.pitch,
           bearing: s.bearing,
-          duration: 750,
+          duration: 800,
         });
       }
-      showToast('車窓ビューを開始（拡大縮小・視点回転は通常どおり操作できます）');
+      showToast('車窓ビューに乗車（左窓・前面・右窓を切替できます）');
     } else {
-      if (s && prevMode === 'chase') {
+      if (s) {
         enteringFollow = true;
         mapHandle.map.flyTo({
           center: [s.lng, s.lat],
-          zoom: Math.min(mapHandle.map.getZoom(), 15.2),
-          pitch: Math.min(mapHandle.map.getPitch(), 52),
-          duration: 550,
+          zoom: 14.8,
+          pitch: 48,
+          duration: 600,
         });
       }
       showToast('俯瞰追尾を開始しました');
@@ -1094,20 +1129,24 @@ async function boot(): Promise<void> {
   btnFollow.addEventListener('click', () => startFollow('overhead'));
   btnChase.addEventListener('click', () => startFollow('chase'));
 
-  btnFollowFront.addEventListener('click', () => {
-    if (followMode !== 'chase' || !selectedId) return;
-    const s = vehicleLayer.getSmoothedState(selectedId);
-    const activeVehicle = displayedVehicles.find((v) => v.id === selectedId);
-    followCam.resetBearingOffset();
-    if (s) {
-      const entry = getChaseEntryCamera(activeVehicle?.vehicleType ?? 'tram');
-      const zoom = mapHandle.map.getZoom();
-      const targetCenter = computeLookAheadCenter(s.lng, s.lat, s.bearing, zoom, entry.pitch);
-      enteringFollow = true;
-      mapHandle.map.easeTo({ center: targetCenter, bearing: s.bearing, pitch: entry.pitch, duration: 450 });
-    }
-    updateFollowUi();
-  });
+  for (const btn of seatButtons) {
+    btn.addEventListener('click', () => {
+      if (followMode !== 'chase' || !selectedId) return;
+      const seat = btn.dataset.seat as WindowSeat;
+      const offset = WINDOW_SEAT_OFFSETS[seat];
+      followCam.setBearingOffset(offset);
+      const s = vehicleLayer.getSmoothedState(selectedId);
+      if (s) {
+        const targetBearing = ((s.bearing + offset) % 360 + 360) % 360;
+        const zoom = mapHandle.map.getZoom();
+        const pitch = Math.max(mapHandle.map.getPitch(), 74);
+        const targetCenter = computeLookAheadCenter(s.lng, s.lat, targetBearing, zoom, pitch);
+        enteringFollow = true;
+        mapHandle.map.easeTo({ center: targetCenter, bearing: targetBearing, pitch, duration: 480 });
+      }
+      updateFollowUi();
+    });
+  }
 
   btnFollowSwitch.addEventListener('click', () => {
     if (followMode === 'chase') startFollow('overhead');
@@ -1115,11 +1154,12 @@ async function boot(): Promise<void> {
   });
 
   btnFollowStop.addEventListener('click', () => {
+    const wasChase = followMode === 'chase';
     followMode = 'none';
     enteringFollow = false;
     followCam.reset();
     updateFollowUi();
-    showToast('追尾を解除しました');
+    showToast(wasChase ? '車窓ビューから降車しました' : '追尾を解除しました');
   });
 
   btnCloseDetail.addEventListener('click', () => {

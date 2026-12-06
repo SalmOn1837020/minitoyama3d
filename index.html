@@ -102,14 +102,27 @@
         </div>
 
         <div id="follow-bar" class="follow-bar" hidden aria-live="polite">
-          <div class="follow-info">
-            <span id="follow-swatch" class="line-swatch"></span>
-            <span id="follow-label" class="follow-label">追尾中</span>
+          <div class="follow-main">
+            <div class="follow-info">
+              <span id="follow-swatch" class="line-swatch"></span>
+              <span id="follow-label" class="follow-label">追尾中</span>
+            </div>
+            <div class="follow-actions">
+              <button type="button" id="btn-follow-switch" class="plate-btn">車窓へ</button>
+              <button type="button" id="btn-follow-stop" class="plate-btn follow-stop-btn">解除</button>
+            </div>
           </div>
-          <div class="follow-actions">
-            <button type="button" id="btn-follow-front" class="plate-btn" hidden>正面</button>
-            <button type="button" id="btn-follow-switch" class="plate-btn">車窓へ</button>
-            <button type="button" id="btn-follow-stop" class="plate-btn follow-stop-btn">解除</button>
+          <div id="chase-hud" class="chase-hud" hidden>
+            <div class="chase-next">
+              <span id="chase-next-label" class="chase-next-label">つぎは</span>
+              <span id="chase-next-stop" class="chase-next-stop">--</span>
+              <span id="chase-next-eta" class="num chase-next-eta"></span>
+            </div>
+            <div class="seat-group" role="group" aria-label="車窓の向き">
+              <button type="button" data-seat="left" class="seat-btn" aria-pressed="false">左窓</button>
+              <button type="button" data-seat="front" class="seat-btn is-active" aria-pressed="true">前面</button>
+              <button type="button" data-seat="right" class="seat-btn" aria-pressed="false">右窓</button>
+            </div>
           </div>
         </div>
 

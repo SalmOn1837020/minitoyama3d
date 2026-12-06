@@ -46,7 +46,7 @@ export function parseShareState(search: string): ParsedShareState {
   const lng = numParam(p, 'lng', 135, 140);
   const lat = numParam(p, 'lat', 35, 38.5);
   const zoom = numParam(p, 'z', 7, 19);
-  const pitch = numParam(p, 'p', 0, 80);
+  const pitch = numParam(p, 'p', 0, 85);
   const bearing = numParam(p, 'b', -180, 360);
 
   const camera: CameraState | undefined =

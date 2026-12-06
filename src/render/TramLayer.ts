@@ -334,6 +334,7 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
   private vehicles: ActiveVehicle[] = [];
   private smoothMap = new Map<string, SmoothState>();
   private selectedId: string | null = null;
+  private chaseMode = false;
   private lastFrameMs = performance.now();
   private ambient: THREE.AmbientLight;
   private sun: THREE.DirectionalLight;
@@ -363,6 +364,10 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
 
   setSelected(id: string | null): void {
     this.selectedId = id;
+  }
+
+  setChaseMode(active: boolean): void {
+    this.chaseMode = active;
   }
 
   setLighting(phase: LightingPhase, secOfDay: number): void {
@@ -528,7 +533,10 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
       state.mesh.rotation.set((v.pitchDeg * Math.PI) / 180, 0, (-state.displayed.bearing * Math.PI) / 180);
       state.mesh.scale.setScalar(baseScale * typeMul);
       const isSelected = v.id === this.selectedId;
-      state.ring.visible = isSelected;
+      const inCabView = isSelected && this.chaseMode;
+      // Hide host vehicle mesh at eye-level cab zoom so windshield view stays unobstructed; reappears if zoomed out
+      state.mesh.visible = !(inCabView && zoom >= 17.2);
+      state.ring.visible = isSelected && !this.chaseMode;
       if (!isSelected && v.waitingSignalId) {
         state.delayRing.material = SHARED.signalRing;
         state.delayRing.visible = true;

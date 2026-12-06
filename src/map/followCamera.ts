@@ -1,6 +1,13 @@
 import type { VehicleType } from '../transit/engine.ts';
 
 export type FollowMode = 'none' | 'overhead' | 'chase';
+export type WindowSeat = 'front' | 'left' | 'right';
+
+export const WINDOW_SEAT_OFFSETS: Record<WindowSeat, number> = {
+  front: 0,
+  left: -75,
+  right: 75,
+};
 
 const METERS_PER_LAT = 110970;
 const METERS_PER_LNG = 111320 * Math.cos((36.7 * Math.PI) / 180);
@@ -16,17 +23,17 @@ export function lerpAngleDeg(from: number, to: number, t: number): number {
   return ((from + diff * t) % 360 + 360) % 360;
 }
 
-/** Recommended initial zoom & pitch when entering Chase View by vehicle type. */
+/** Recommended initial zoom & pitch when entering eye-level Window View by vehicle type. */
 export function getChaseEntryCamera(vehicleType: VehicleType): { zoom: number; pitch: number } {
-  if (vehicleType === 'flight') return { zoom: 14.2, pitch: 64 };
-  if (vehicleType === 'shinkansen') return { zoom: 15.2, pitch: 68 };
-  if (vehicleType === 'rail') return { zoom: 15.6, pitch: 68 };
-  return { zoom: 16.2, pitch: 68 };
+  if (vehicleType === 'flight') return { zoom: 15.0, pitch: 76 };
+  if (vehicleType === 'shinkansen') return { zoom: 16.8, pitch: 80 };
+  if (vehicleType === 'rail') return { zoom: 17.2, pitch: 80 };
+  return { zoom: 18.0, pitch: 81 };
 }
 
 /**
- * Compute forward look-ahead point so the tracked vehicle sits in the lower third
- * of the viewport and the front window view opens up ahead of the vehicle.
+ * Compute forward/window look-ahead point so the camera sits at eye level looking
+ * out the front windshield or side window rather than down at the vehicle roof.
  */
 export function computeLookAheadCenter(
   lng: number,
@@ -36,8 +43,8 @@ export function computeLookAheadCenter(
   pitchDeg: number,
 ): [number, number] {
   if (pitchDeg < 35) return [lng, lat];
-  const pitchWeight = Math.min(1, (pitchDeg - 35) / 30);
-  const meters = Math.max(20, Math.min(240, 62 * Math.pow(2, 16 - zoom))) * pitchWeight;
+  const pitchWeight = Math.min(1, (pitchDeg - 35) / 35);
+  const meters = Math.max(36, Math.min(280, 110 * Math.pow(2, 16.5 - zoom))) * pitchWeight;
   const rad = (bearingDeg * Math.PI) / 180;
   const dLng = (Math.sin(rad) * meters) / METERS_PER_LNG;
   const dLat = (Math.cos(rad) * meters) / METERS_PER_LAT;
@@ -77,12 +84,25 @@ export class FollowCamera {
     }
   }
 
+  setBearingOffset(deg: number): void {
+    this.bearingOffsetDeg = wrapAngleDeg(deg);
+  }
+
   resetBearingOffset(): void {
     this.bearingOffsetDeg = 0;
   }
 
   getBearingOffsetDeg(): number {
     return this.bearingOffsetDeg;
+  }
+
+  getActiveSeat(): WindowSeat | null {
+    for (const seat of ['front', 'left', 'right'] as const) {
+      if (Math.abs(wrapAngleDeg(this.bearingOffsetDeg - WINDOW_SEAT_OFFSETS[seat])) <= 18) {
+        return seat;
+      }
+    }
+    return null;
   }
 
   step(params: {
