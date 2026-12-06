@@ -5,6 +5,12 @@ import {
   type ToyamaMapHandle,
   type ViewPresetKey,
 } from './map/createMap';
+import {
+  computeLookAheadCenter,
+  FollowCamera,
+  getChaseEntryCamera,
+  type FollowMode,
+} from './map/followCamera';
 import { resolveLightingPhase, type LightingMode } from './map/lighting';
 import { TramLayer } from './render/TramLayer';
 import {
@@ -34,7 +40,6 @@ const MAPBOX_AUTH_MESSAGE =
 const POLL_MS = 8_000;
 const DELAY_THRESHOLD_SEC = 180;
 const HINT_STORAGE_KEY = 'minitoyama3d_hint_dismissed';
-type FollowMode = 'none' | 'overhead' | 'chase';
 
 function formatClock(secOfDay: number): string {
   const total = Math.floor(((secOfDay % 86400) + 86400) % 86400);
@@ -133,6 +138,7 @@ async function boot(): Promise<void> {
   const followBarEl = getEl<HTMLDivElement>('follow-bar');
   const followSwatchEl = getEl<HTMLSpanElement>('follow-swatch');
   const followLabelEl = getEl<HTMLSpanElement>('follow-label');
+  const btnFollowFront = getEl<HTMLButtonElement>('btn-follow-front');
   const btnFollowSwitch = getEl<HTMLButtonElement>('btn-follow-switch');
   const btnFollowStop = getEl<HTMLButtonElement>('btn-follow-stop');
   const toastEl = getEl<HTMLDivElement>('toast');
@@ -335,6 +341,14 @@ async function boot(): Promise<void> {
 
   const vehicleLayer = new TramLayer();
   const liveTracker = new LiveTracker();
+  const followCam = new FollowCamera();
+  let enteringFollow = false;
+  let applyingFollowCam = false;
+  let userZooming = false;
+  let userRotating = false;
+  let userPitching = false;
+  let middleOrbiting = false;
+  let lastWheelMs = 0;
 
   function openPanelForContext(): void {
     if (isMobile()) {
@@ -350,6 +364,8 @@ async function boot(): Promise<void> {
     selectedId = null;
     selectedStation = null;
     followMode = 'none';
+    enteringFollow = false;
+    followCam.reset();
     vehicleLayer.setSelected(null);
     detailEl.hidden = true;
     stationBoardEl.hidden = true;
@@ -373,6 +389,8 @@ async function boot(): Promise<void> {
     setSettingsOpen(false);
     selectedId = null;
     followMode = 'none';
+    enteringFollow = false;
+    followCam.reset();
     vehicleLayer.setSelected(null);
     detailEl.hidden = true;
     selectedStation = station;
@@ -423,13 +441,89 @@ async function boot(): Promise<void> {
     return;
   }
 
-  // Cancel camera follow immediately when the user manually drags the map
-  mapHandle.map.on('dragstart', () => {
-    if (followMode !== 'none') {
-      followMode = 'none';
-      updateFollowUi();
-      showToast('手動操作のため追尾を解除しました');
-    }
+  function syncFollowCamFromMap(captureBearingOffset: boolean): void {
+    if (followMode === 'none') return;
+    const c = mapHandle.map.getCenter();
+    const s = selectedId ? vehicleLayer.getSmoothedState(selectedId) : null;
+    followCam.syncFromMap(
+      c.lng,
+      c.lat,
+      mapHandle.map.getBearing(),
+      captureBearingOffset && followMode === 'chase' && s ? s.bearing : undefined,
+    );
+    updateFollowUi();
+  }
+
+  // Pause camera steering during native wheel, pinch, button zoom, tilt, and orbit gestures
+  mapHandle.map.getCanvasContainer().addEventListener(
+    'wheel',
+    () => {
+      lastWheelMs = performance.now();
+    },
+    { passive: true },
+  );
+  mapHandle.map.getCanvasContainer().addEventListener(
+    'mousedown',
+    (e) => {
+      if (e.button === 1) middleOrbiting = true;
+    },
+    { capture: true },
+  );
+  const stopMiddleOrbit = (): void => {
+    if (!middleOrbiting) return;
+    middleOrbiting = false;
+    syncFollowCamFromMap(true);
+  };
+  window.addEventListener('mouseup', stopMiddleOrbit);
+  window.addEventListener('blur', stopMiddleOrbit);
+
+  mapHandle.map.on('zoomstart', (e) => {
+    if (applyingFollowCam) return;
+    if (enteringFollow && !e.originalEvent) return;
+    enteringFollow = false;
+    userZooming = true;
+  });
+  mapHandle.map.on('zoomend', () => {
+    if (!userZooming) return;
+    userZooming = false;
+    syncFollowCamFromMap(false);
+  });
+  mapHandle.map.on('rotatestart', (e) => {
+    if (applyingFollowCam || enteringFollow || !e.originalEvent) return;
+    userRotating = true;
+  });
+  mapHandle.map.on('rotateend', () => {
+    if (!userRotating) return;
+    userRotating = false;
+    syncFollowCamFromMap(true);
+  });
+  mapHandle.map.on('pitchstart', (e) => {
+    if (applyingFollowCam || enteringFollow || !e.originalEvent) return;
+    userPitching = true;
+  });
+  mapHandle.map.on('pitchend', () => {
+    if (!userPitching) return;
+    userPitching = false;
+    syncFollowCamFromMap(false);
+  });
+  mapHandle.map.on('moveend', () => {
+    if (!enteringFollow) return;
+    enteringFollow = false;
+    syncFollowCamFromMap(false);
+  });
+
+  // Cancel camera follow on deliberate single-finger/left-button pan, never on 2-finger pinch/orbit
+  mapHandle.map.on('dragstart', (e) => {
+    if (followMode === 'none') return;
+    const orig = e.originalEvent;
+    if (typeof TouchEvent !== 'undefined' && orig instanceof TouchEvent && orig.touches.length > 1) return;
+    if (orig instanceof MouseEvent && orig.button !== 0) return;
+    if (userZooming || userRotating || userPitching || middleOrbiting) return;
+    followMode = 'none';
+    enteringFollow = false;
+    followCam.reset();
+    updateFollowUi();
+    showToast('手動操作のため追尾を解除しました');
   });
 
   function buildCurrentShareUrl(includeCamera: boolean): string {
@@ -536,9 +630,15 @@ async function boot(): Promise<void> {
     const activeVehicle = selectedId ? displayedVehicles.find((v) => v.id === selectedId) : null;
     if (followMode !== 'none' && activeVehicle) {
       const lineName = lineByCode.get(activeVehicle.line)?.name ?? activeVehicle.line;
+      const statusText = activeVehicle.waitingSignalId
+        ? '信号待ち'
+        : activeVehicle.stopped
+          ? `${activeVehicle.currentStop} 停車`
+          : `次: ${activeVehicle.nextStop}`;
       followSwatchEl.dataset.line = activeVehicle.line;
-      followLabelEl.textContent = `${followMode === 'chase' ? '車窓' : '追尾'}: ${lineName} ${activeVehicle.headsign}`;
+      followLabelEl.textContent = `${followMode === 'chase' ? '車窓' : '追尾'}: ${lineName} · ${statusText}`;
       btnFollowSwitch.textContent = followMode === 'chase' ? '俯瞰へ' : '車窓へ';
+      btnFollowFront.hidden = followMode !== 'chase' || Math.abs(followCam.getBearingOffsetDeg()) <= 15;
       followBarEl.hidden = false;
     } else {
       followBarEl.hidden = true;
@@ -613,7 +713,12 @@ async function boot(): Promise<void> {
     const v = displayedVehicles.find((item) => item.id === selectedId);
     if (!v) {
       detailEl.hidden = true;
-      followMode = 'none';
+      if (followMode !== 'none') {
+        followMode = 'none';
+        enteringFollow = false;
+        followCam.reset();
+        showToast('運行終了のため追尾を終了しました');
+      }
       updateFollowUi();
       return;
     }
@@ -823,6 +928,8 @@ async function boot(): Promise<void> {
       const key = btn.dataset.view as ViewPresetKey;
       activeView = key;
       followMode = 'none';
+      enteringFollow = false;
+      followCam.reset();
       updateFollowUi();
       updateViewButtons();
       mapHandle.flyToPreset(key);
@@ -944,19 +1051,41 @@ async function boot(): Promise<void> {
 
   function startFollow(mode: Exclude<FollowMode, 'none'>): void {
     if (!selectedId) return;
+    const prevMode = followMode;
     followMode = followMode === mode ? 'none' : mode;
+    followCam.reset();
+    enteringFollow = false;
     updateFollowUi();
     if (followMode === 'none') {
       showToast('追尾を解除しました');
       return;
     }
+    const s = vehicleLayer.getSmoothedState(selectedId);
+    const activeVehicle = displayedVehicles.find((v) => v.id === selectedId);
     if (followMode === 'chase') {
-      const s = vehicleLayer.getSmoothedState(selectedId);
       if (s) {
-        mapHandle.map.flyTo({ center: [s.lng, s.lat], zoom: 16.0, pitch: 72, bearing: s.bearing, duration: 750 });
+        const entry = getChaseEntryCamera(activeVehicle?.vehicleType ?? 'tram');
+        const targetCenter = computeLookAheadCenter(s.lng, s.lat, s.bearing, entry.zoom, entry.pitch);
+        enteringFollow = true;
+        mapHandle.map.flyTo({
+          center: targetCenter,
+          zoom: entry.zoom,
+          pitch: entry.pitch,
+          bearing: s.bearing,
+          duration: 750,
+        });
       }
-      showToast('車窓ビューで追尾します');
+      showToast('車窓ビューを開始（拡大縮小・視点回転は通常どおり操作できます）');
     } else {
+      if (s && prevMode === 'chase') {
+        enteringFollow = true;
+        mapHandle.map.flyTo({
+          center: [s.lng, s.lat],
+          zoom: Math.min(mapHandle.map.getZoom(), 15.2),
+          pitch: Math.min(mapHandle.map.getPitch(), 52),
+          duration: 550,
+        });
+      }
       showToast('俯瞰追尾を開始しました');
     }
     if (isMobile()) setSheetState('peek');
@@ -965,6 +1094,21 @@ async function boot(): Promise<void> {
   btnFollow.addEventListener('click', () => startFollow('overhead'));
   btnChase.addEventListener('click', () => startFollow('chase'));
 
+  btnFollowFront.addEventListener('click', () => {
+    if (followMode !== 'chase' || !selectedId) return;
+    const s = vehicleLayer.getSmoothedState(selectedId);
+    const activeVehicle = displayedVehicles.find((v) => v.id === selectedId);
+    followCam.resetBearingOffset();
+    if (s) {
+      const entry = getChaseEntryCamera(activeVehicle?.vehicleType ?? 'tram');
+      const zoom = mapHandle.map.getZoom();
+      const targetCenter = computeLookAheadCenter(s.lng, s.lat, s.bearing, zoom, entry.pitch);
+      enteringFollow = true;
+      mapHandle.map.easeTo({ center: targetCenter, bearing: s.bearing, pitch: entry.pitch, duration: 450 });
+    }
+    updateFollowUi();
+  });
+
   btnFollowSwitch.addEventListener('click', () => {
     if (followMode === 'chase') startFollow('overhead');
     else startFollow('chase');
@@ -972,6 +1116,8 @@ async function boot(): Promise<void> {
 
   btnFollowStop.addEventListener('click', () => {
     followMode = 'none';
+    enteringFollow = false;
+    followCam.reset();
     updateFollowUi();
     showToast('追尾を解除しました');
   });
@@ -1112,13 +1258,35 @@ async function boot(): Promise<void> {
     document.documentElement.dataset.theme = phase === 'night' ? 'night' : 'platform';
     mapHandle.map.triggerRepaint();
 
-    if (followMode !== 'none' && selectedId) {
+    const userControllingCamera =
+      enteringFollow ||
+      userZooming ||
+      userRotating ||
+      userPitching ||
+      middleOrbiting ||
+      nowMs - lastWheelMs < 220;
+
+    if (followMode !== 'none' && selectedId && !userControllingCamera) {
       const s = vehicleLayer.getSmoothedState(selectedId);
       if (s) {
-        if (followMode === 'chase') {
-          mapHandle.map.easeTo({ center: [s.lng, s.lat], bearing: s.bearing, pitch: 72, duration: 220 });
-        } else {
-          mapHandle.map.easeTo({ center: [s.lng, s.lat], duration: 180 });
+        const nextCam = followCam.step({
+          mode: followMode,
+          vehicleLng: s.lng,
+          vehicleLat: s.lat,
+          vehicleBearing: s.bearing,
+          currentZoom: mapHandle.map.getZoom(),
+          currentPitch: mapHandle.map.getPitch(),
+          dtSec,
+        });
+        applyingFollowCam = true;
+        try {
+          if (nextCam.bearing !== undefined) {
+            mapHandle.map.jumpTo({ center: nextCam.center, bearing: nextCam.bearing });
+          } else {
+            mapHandle.map.jumpTo({ center: nextCam.center });
+          }
+        } finally {
+          applyingFollowCam = false;
         }
       }
     }
