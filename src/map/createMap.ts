@@ -48,6 +48,7 @@ export function createToyamaMap(
   options: InitialMapOptions,
   onSelectVehicle: (vehicleId: string) => void,
   onSelectStation: (station: TransitStation) => void,
+  onEmptyMapClick?: () => void,
 ): Promise<ToyamaMapHandle> {
   registerFlatPlainDemProtocol();
   const preset = VIEW_PRESETS[options.view];
@@ -348,7 +349,32 @@ export function createToyamaMap(
         },
       });
 
-      // Invisible hit targets synced with 3D vehicles
+      // Invisible expanded hit targets for stations so touch taps succeed reliably
+      map.addLayer({
+        id: 'rail-stations-hit',
+        type: 'circle',
+        source: 'transit-stations',
+        filter: ['==', ['get', 'kind'], 'rail'],
+        minzoom: 9.8,
+        paint: {
+          'circle-radius': 20,
+          'circle-opacity': 0,
+        },
+      });
+
+      map.addLayer({
+        id: 'tram-stations-hit',
+        type: 'circle',
+        source: 'transit-stations',
+        filter: ['==', ['get', 'kind'], 'tram'],
+        minzoom: 12.4,
+        paint: {
+          'circle-radius': 18,
+          'circle-opacity': 0,
+        },
+      });
+
+      // Invisible hit targets synced with 3D vehicles (48px touch diameter)
       map.addSource(VEHICLE_HITS_SOURCE_ID, {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
@@ -359,7 +385,7 @@ export function createToyamaMap(
         type: 'circle',
         source: VEHICLE_HITS_SOURCE_ID,
         paint: {
-          'circle-radius': 20,
+          'circle-radius': 24,
           'circle-opacity': 0,
         },
       });
@@ -375,7 +401,14 @@ export function createToyamaMap(
         if (typeof id === 'string') onSelectVehicle(id);
       });
 
-      const stationLayers = ['rail-stations-dot', 'rail-stations-label', 'tram-stations-dot', 'tram-stations-label'];
+      const stationLayers = [
+        'rail-stations-hit',
+        'tram-stations-hit',
+        'rail-stations-dot',
+        'rail-stations-label',
+        'tram-stations-dot',
+        'tram-stations-label',
+      ];
       for (const layerId of stationLayers) {
         map.on('mouseenter', layerId, () => {
           map.getCanvas().style.cursor = 'pointer';
@@ -383,19 +416,24 @@ export function createToyamaMap(
         map.on('mouseleave', layerId, () => {
           map.getCanvas().style.cursor = '';
         });
-        map.on('click', layerId, (e) => {
-          // Prefer clicking a vehicle when a vehicle hit-target sits right on top of a station
-          const vehicleHits = map.queryRenderedFeatures(e.point, { layers: ['vehicle-hits-layer'] });
-          if (vehicleHits.length > 0) return;
-          const feat = e.features?.[0];
+      }
+
+      map.on('click', (e) => {
+        const vehicleHits = map.queryRenderedFeatures(e.point, { layers: ['vehicle-hits-layer'] });
+        if (vehicleHits.length > 0) return;
+        const stationHits = map.queryRenderedFeatures(e.point, { layers: stationLayers });
+        if (stationHits.length > 0) {
+          const feat = stationHits[0];
           const name = feat?.properties?.name;
           const kind = feat?.properties?.kind;
           if (typeof name === 'string' && feat?.geometry.type === 'Point') {
             const [lng, lat] = feat.geometry.coordinates as [number, number];
             onSelectStation({ name, lng, lat, kind: kind === 'tram' ? 'tram' : 'rail' });
+            return;
           }
-        });
-      }
+        }
+        onEmptyMapClick?.();
+      });
 
       const lighting = new MapLightingController(map);
 

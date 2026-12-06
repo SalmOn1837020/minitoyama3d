@@ -8,6 +8,7 @@ import {
   type LiveWeather,
   type WeatherMode,
 } from './render/WeatherOverlay';
+import { attachBottomSheetGestures, type SheetState } from './ui/bottomSheet';
 import { buildShareUrl, parseShareState } from './ui/shareState';
 import type { RtSnapshot } from './transit/decodeGtfsRt';
 import {
@@ -23,6 +24,7 @@ import {
 
 const POLL_MS = 15_000;
 const DELAY_THRESHOLD_SEC = 180;
+const HINT_STORAGE_KEY = 'minitoyama3d_hint_dismissed';
 type FollowMode = 'none' | 'overhead' | 'chase';
 
 function formatClock(secOfDay: number): string {
@@ -94,21 +96,35 @@ async function boot(): Promise<void> {
   const delayedCountEl = getEl<HTMLSpanElement>('delayed-count');
   const feedStatusEl = getEl<HTMLSpanElement>('feed-status');
   const searchInputEl = getEl<HTMLInputElement>('station-search');
+  const btnClearSearch = getEl<HTMLButtonElement>('btn-clear-search');
   const searchResultsEl = getEl<HTMLDivElement>('search-results');
   const lineListEl = getEl<HTMLDivElement>('line-list');
   const stateBannerEl = getEl<HTMLElement>('state-banner');
   const timeScrubberEl = getEl<HTMLElement>('time-scrubber');
   const simSliderEl = getEl<HTMLInputElement>('sim-slider');
   const simSpeedEl = getEl<HTMLSpanElement>('sim-speed');
-  const btnLive = getEl<HTMLButtonElement>('btn-live');
-  const btnRush = getEl<HTMLButtonElement>('btn-rush');
+  const btnSettings = getEl<HTMLButtonElement>('btn-settings');
+  const btnCloseSettings = getEl<HTMLButtonElement>('btn-close-settings');
+  const settingsPopoverEl = getEl<HTMLElement>('settings-popover');
   const btnBuildings = getEl<HTMLButtonElement>('btn-buildings');
   const btnMountains = getEl<HTMLButtonElement>('btn-mountains');
   const btnShare = getEl<HTMLButtonElement>('btn-share');
   const btnInstall = getEl<HTMLButtonElement>('btn-install');
   const btnTogglePanel = getEl<HTMLButtonElement>('btn-toggle-panel');
-  registerPwa(btnInstall);
+  const btnMobileMode = getEl<HTMLButtonElement>('btn-mobile-mode');
   const opsPanelEl = getEl<HTMLElement>('ops-panel');
+  const sheetHandleEl = getEl<HTMLDivElement>('sheet-handle');
+  const sheetBodyEl = getEl<HTMLDivElement>('sheet-body');
+  const sheetSummaryEl = getEl<HTMLSpanElement>('sheet-summary');
+  const sheetToggleLabelEl = getEl<HTMLSpanElement>('sheet-toggle-label');
+  const mapHintEl = getEl<HTMLDivElement>('map-hint');
+  const btnDismissHint = getEl<HTMLButtonElement>('btn-dismiss-hint');
+  const followBarEl = getEl<HTMLDivElement>('follow-bar');
+  const followSwatchEl = getEl<HTMLSpanElement>('follow-swatch');
+  const followLabelEl = getEl<HTMLSpanElement>('follow-label');
+  const btnFollowSwitch = getEl<HTMLButtonElement>('btn-follow-switch');
+  const btnFollowStop = getEl<HTMLButtonElement>('btn-follow-stop');
+  const toastEl = getEl<HTMLDivElement>('toast');
   const btnRefresh = getEl<HTMLButtonElement>('btn-refresh');
   const btnAllLines = getEl<HTMLButtonElement>('btn-all-lines');
   const btnDelayedOnly = getEl<HTMLButtonElement>('btn-delayed-only');
@@ -131,10 +147,18 @@ async function boot(): Promise<void> {
   const btnFollow = getEl<HTMLButtonElement>('btn-follow');
   const btnChase = getEl<HTMLButtonElement>('btn-chase');
   const btnCloseDetail = getEl<HTMLButtonElement>('btn-close-detail');
+
+  const modeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
   const viewButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-view]')];
   const lightButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-light]')];
   const speedButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-speed]')];
   const weatherButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-weather]')];
+  const simPresetButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-sim-sec]')];
+
+  registerPwa(btnInstall);
+
+  const mobileMq = window.matchMedia('(max-width: 60rem)');
+  const isMobile = (): boolean => mobileMq.matches;
 
   const initial = parseShareState(window.location.search);
   let liveMode = initial.liveMode;
@@ -143,15 +167,71 @@ async function boot(): Promise<void> {
   let weatherMode: WeatherMode = initial.weather;
   let buildings3dEnabled = initial.buildings3d;
   let mountains3dEnabled = initial.mountains3d;
-  let panelOpen = !window.matchMedia('(max-width: 60rem)').matches;
+  let panelOpen = true;
+  let sheetState: SheetState = 'peek';
+  let settingsOpen = false;
   let delayedOnly = false;
   let simSpeed = 10;
   let liveWeather: LiveWeather | null = null;
   const weatherOverlay = new WeatherOverlay(weatherCanvasEl);
 
   const dayStartMs = Date.parse('2026-06-08T00:00:00+09:00');
-  let simEpochMs = initial.simSec !== undefined ? dayStartMs + initial.simSec * 1000 : Date.parse('2026-06-08T08:00:00+09:00');
+  let simEpochMs =
+    initial.simSec !== undefined ? dayStartMs + initial.simSec * 1000 : Date.parse('2026-06-08T08:00:00+09:00');
   let lastTickMs = performance.now();
+
+  let toastTimer: number | null = null;
+  function showToast(message: string): void {
+    toastEl.textContent = message;
+    toastEl.hidden = false;
+    if (toastTimer !== null) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastEl.hidden = true;
+    }, 2400);
+  }
+
+  function dismissHint(): void {
+    mapHintEl.hidden = true;
+    try {
+      window.localStorage.setItem(HINT_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage failures in private browsing modes
+    }
+  }
+
+  try {
+    if (window.localStorage.getItem(HINT_STORAGE_KEY) !== '1') {
+      mapHintEl.hidden = false;
+    }
+  } catch {
+    mapHintEl.hidden = false;
+  }
+  btnDismissHint.addEventListener('click', dismissHint);
+
+  function setSheetState(next: SheetState): void {
+    sheetState = next;
+    opsPanelEl.dataset.sheet = next;
+    sheetHandleEl.setAttribute('aria-expanded', String(next !== 'peek'));
+    sheetToggleLabelEl.textContent = next === 'peek' ? 'メニューを開く ▲' : '閉じる ▼';
+  }
+
+  attachBottomSheetGestures(
+    sheetHandleEl,
+    opsPanelEl,
+    () => sheetState,
+    (next) => setSheetState(next),
+    isMobile,
+  );
+
+  function setSettingsOpen(open: boolean): void {
+    settingsOpen = open;
+    settingsPopoverEl.hidden = !open;
+    btnSettings.classList.toggle('is-active', open);
+    btnSettings.setAttribute('aria-expanded', String(open));
+    if (open && isMobile() && sheetState !== 'peek') {
+      setSheetState('peek');
+    }
+  }
 
   let dataset: ToyamaDataset;
   try {
@@ -163,6 +243,7 @@ async function boot(): Promise<void> {
     stateBannerEl.hidden = false;
     stateBannerEl.className = 'state-banner is-error';
     stateBannerEl.textContent = `toyama.jsonを取得できませんでした（${err instanceof Error ? err.message : '不明なエラー'}）。npm run data:build を確認してください。`;
+    if (isMobile()) setSheetState('half');
     return;
   }
 
@@ -189,6 +270,7 @@ async function boot(): Promise<void> {
     btn.setAttribute('aria-pressed', 'true');
     const rtBadge = line.hasRt ? '<span class="rt-tag">live</span>' : '';
     btn.innerHTML = `
+      <span class="line-check" aria-hidden="true">✓</span>
       <span class="line-swatch" data-line="${line.code}"></span>
       <span class="line-info">
         <span class="line-name-row">
@@ -207,32 +289,60 @@ async function boot(): Promise<void> {
 
   const vehicleLayer = new TramLayer();
 
+  function openPanelForContext(): void {
+    if (isMobile()) {
+      setSheetState('half');
+    } else if (!panelOpen) {
+      panelOpen = true;
+      updatePanelUi();
+    }
+    sheetBodyEl.scrollTop = 0;
+  }
+
+  function clearSelection(): void {
+    selectedId = null;
+    selectedStation = null;
+    followMode = 'none';
+    vehicleLayer.setSelected(null);
+    detailEl.hidden = true;
+    stationBoardEl.hidden = true;
+    updateFollowUi();
+  }
+
   function selectVehicle(vehicleId: string): void {
+    dismissHint();
+    setSettingsOpen(false);
     selectedStation = null;
     stationBoardEl.hidden = true;
     selectedId = vehicleId;
     vehicleLayer.setSelected(vehicleId);
-    if (!panelOpen) {
-      panelOpen = true;
-      updatePanelUi();
-    }
+    openPanelForContext();
     renderDetail();
-    opsPanelEl.scrollTop = 0;
+    updateFollowUi();
   }
 
   function selectStation(station: TransitStation): void {
+    dismissHint();
+    setSettingsOpen(false);
     selectedId = null;
     followMode = 'none';
-    updateFollowButtons();
     vehicleLayer.setSelected(null);
     detailEl.hidden = true;
     selectedStation = station;
-    if (!panelOpen) {
-      panelOpen = true;
-      updatePanelUi();
-    }
+    updateFollowUi();
+    openPanelForContext();
     renderStationBoard(liveMode ? Date.now() : simEpochMs);
-    opsPanelEl.scrollTop = 0;
+  }
+
+  function handleEmptyMapClick(): void {
+    setSettingsOpen(false);
+    searchResultsEl.hidden = true;
+    if (followMode === 'none' && (selectedId || selectedStation)) {
+      clearSelection();
+      if (isMobile()) setSheetState('peek');
+    } else if (isMobile() && sheetState !== 'peek') {
+      setSheetState('peek');
+    }
   }
 
   const mapHandle = await createToyamaMap(
@@ -246,8 +356,18 @@ async function boot(): Promise<void> {
     },
     selectVehicle,
     selectStation,
+    handleEmptyMapClick,
   );
   mapHandle.map.addLayer(vehicleLayer);
+
+  // Cancel camera follow immediately when the user manually drags the map
+  mapHandle.map.on('dragstart', () => {
+    if (followMode !== 'none') {
+      followMode = 'none';
+      updateFollowUi();
+      showToast('手動操作のため追尾を解除しました');
+    }
+  });
 
   function buildCurrentShareUrl(includeCamera: boolean): string {
     const c = mapHandle.map.getCenter();
@@ -283,11 +403,31 @@ async function boot(): Promise<void> {
   }
 
   function updateModeUi(): void {
-    btnLive.classList.toggle('is-active', liveMode);
-    btnLive.setAttribute('aria-pressed', String(liveMode));
-    btnRush.classList.toggle('is-active', !liveMode);
-    btnRush.setAttribute('aria-pressed', String(!liveMode));
+    const targetMode = liveMode ? 'live' : 'rush';
+    for (const btn of modeButtons) {
+      const match = btn.dataset.mode === targetMode;
+      btn.classList.toggle('is-active', match);
+      btn.setAttribute('aria-pressed', String(match));
+    }
+    btnMobileMode.textContent = liveMode ? 'LIVE' : '時刻再生';
+    btnMobileMode.classList.toggle('is-sim', !liveMode);
     timeScrubberEl.hidden = liveMode;
+  }
+
+  function setLiveMode(nextLive: boolean): void {
+    liveMode = nextLive;
+    if (!liveMode) {
+      if (simSpeed === 0) simSpeed = 10;
+      simSliderEl.value = String(Math.floor(getJstParts(simEpochMs).secOfDay));
+      updateSpeedButtons();
+      openPanelForContext();
+      showToast('時刻再生モードに切り替えました');
+    } else {
+      showToast('リアルタイム表示に戻りました');
+      void pollGtfsRt();
+    }
+    updateModeUi();
+    syncUrl();
   }
 
   function updateViewButtons(): void {
@@ -330,11 +470,22 @@ async function boot(): Promise<void> {
     simSpeedEl.textContent = simSpeed === 0 ? '一時停止' : `${simSpeed}倍速`;
   }
 
-  function updateFollowButtons(): void {
+  function updateFollowUi(): void {
     btnFollow.classList.toggle('is-active', followMode === 'overhead');
     btnFollow.setAttribute('aria-pressed', String(followMode === 'overhead'));
     btnChase.classList.toggle('is-active', followMode === 'chase');
     btnChase.setAttribute('aria-pressed', String(followMode === 'chase'));
+
+    const activeVehicle = selectedId ? displayedVehicles.find((v) => v.id === selectedId) : null;
+    if (followMode !== 'none' && activeVehicle) {
+      const lineName = lineByCode.get(activeVehicle.line)?.name ?? activeVehicle.line;
+      followSwatchEl.dataset.line = activeVehicle.line;
+      followLabelEl.textContent = `${followMode === 'chase' ? '車窓' : '追尾'}: ${lineName} ${activeVehicle.headsign}`;
+      btnFollowSwitch.textContent = followMode === 'chase' ? '俯瞰へ' : '車窓へ';
+      followBarEl.hidden = false;
+    } else {
+      followBarEl.hidden = true;
+    }
   }
 
   function renderStationBoard(epochMs: number): void {
@@ -394,6 +545,8 @@ async function boot(): Promise<void> {
         if (match) {
           selectVehicle(match.id);
           mapHandle.flyToPoint(match.lng, match.lat, 15.2);
+        } else {
+          showToast('この便は発車前のため地図上にまだありません');
         }
       });
     }
@@ -404,16 +557,14 @@ async function boot(): Promise<void> {
     if (!v) {
       detailEl.hidden = true;
       followMode = 'none';
-      updateFollowButtons();
+      updateFollowUi();
       return;
     }
     detailEl.hidden = false;
     detailSwatchEl.dataset.line = v.line;
     detailTitleEl.textContent = lineByCode.get(v.line)?.name ?? v.line;
     detailHeadsignEl.textContent = v.headsign;
-    detailStopsEl.textContent = v.stopped
-      ? `${v.currentStop} 停車中`
-      : `${v.currentStop} → ${v.nextStop}`;
+    detailStopsEl.textContent = v.stopped ? `${v.currentStop} 停車中` : `${v.currentStop} → ${v.nextStop}`;
 
     if (v.delaySec >= 60) {
       const min = Math.round(v.delaySec / 60);
@@ -441,7 +592,6 @@ async function boot(): Promise<void> {
     }
   }
 
-  // Quick search across stations & lines
   interface SearchHit {
     label: string;
     meta: string;
@@ -486,6 +636,8 @@ async function boot(): Promise<void> {
               const mid = tracks[0][Math.floor(tracks[0].length / 2)];
               mapHandle.flyToPoint(mid[0], mid[1], line.vehicleType === 'tram' ? 14.4 : 12.2);
             }
+            if (isMobile()) setSheetState('peek');
+            showToast(`${line.name}を表示しました`);
           },
         });
       }
@@ -494,7 +646,17 @@ async function boot(): Promise<void> {
   }
 
   let currentHits: SearchHit[] = [];
+  function clearSearch(): void {
+    searchInputEl.value = '';
+    btnClearSearch.hidden = true;
+    searchResultsEl.hidden = true;
+    searchResultsEl.innerHTML = '';
+    currentHits = [];
+  }
+
   function renderSearchResults(): void {
+    const hasText = searchInputEl.value.trim().length > 0;
+    btnClearSearch.hidden = !hasText;
     currentHits = buildSearchHits(searchInputEl.value);
     if (currentHits.length === 0) {
       searchResultsEl.hidden = true;
@@ -511,27 +673,36 @@ async function boot(): Promise<void> {
       btn.innerHTML = `<span>${hit.label}</span><span class="search-item-meta">${hit.meta}</span>`;
       btn.addEventListener('click', () => {
         hit.onPick();
-        searchInputEl.value = '';
-        searchResultsEl.hidden = true;
+        clearSearch();
       });
       searchResultsEl.appendChild(btn);
     }
   }
 
+  searchInputEl.addEventListener('focus', () => {
+    setSettingsOpen(false);
+    if (isMobile() && sheetState === 'peek') setSheetState('half');
+  });
   searchInputEl.addEventListener('input', renderSearchResults);
+  btnClearSearch.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+  });
+  btnClearSearch.addEventListener('click', () => {
+    clearSearch();
+    searchInputEl.focus();
+  });
   searchInputEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && currentHits.length > 0) {
       e.preventDefault();
       currentHits[0].onPick();
-      searchInputEl.value = '';
-      searchResultsEl.hidden = true;
+      clearSearch();
     } else if (e.key === 'Escape') {
-      searchInputEl.value = '';
-      searchResultsEl.hidden = true;
+      clearSearch();
+      searchInputEl.blur();
     }
   });
 
-  async function pollGtfsRt(): Promise<void> {
+  async function pollGtfsRt(manual = false): Promise<void> {
     if (!liveMode) return;
     feedStatusEl.textContent = 'GTFS-RTを取得しています';
     try {
@@ -542,43 +713,37 @@ async function boot(): Promise<void> {
       rtError = null;
       const synced = formatClock(getJstParts(snap.fetchedAt).secOfDay);
       feedStatusEl.textContent = `GTFS-RT 同期済 ${synced}`;
+      if (manual) showToast('最新の運行データを取得しました');
     } catch (err) {
       rtError = err instanceof Error ? err.message : '接続エラー';
       feedStatusEl.textContent = 'GTFS-RT取得失敗（時刻表で補間中）';
+      if (manual) showToast('リアルタイム取得に失敗しました');
     }
   }
 
-  btnLive.addEventListener('click', () => {
-    liveMode = true;
-    btnBuildings.classList.toggle('is-active', buildings3dEnabled);
-  btnBuildings.setAttribute('aria-pressed', String(buildings3dEnabled));
-  btnMountains.classList.toggle('is-active', mountains3dEnabled);
-  btnMountains.setAttribute('aria-pressed', String(mountains3dEnabled));
-  updatePanelUi();
-  updateModeUi();
-    syncUrl();
-    void pollGtfsRt();
+  for (const btn of modeButtons) {
+    btn.addEventListener('click', () => {
+      setLiveMode(btn.dataset.mode === 'live');
+    });
+  }
+
+  btnMobileMode.addEventListener('click', () => {
+    setLiveMode(!liveMode);
   });
 
-  btnRush.addEventListener('click', () => {
-    liveMode = false;
-    simEpochMs = Date.parse('2026-06-08T08:00:00+09:00');
-    simSliderEl.value = String(8 * 3600);
-    if (simSpeed === 0) simSpeed = 10;
-    btnBuildings.classList.toggle('is-active', buildings3dEnabled);
-  btnBuildings.setAttribute('aria-pressed', String(buildings3dEnabled));
-  btnMountains.classList.toggle('is-active', mountains3dEnabled);
-  btnMountains.setAttribute('aria-pressed', String(mountains3dEnabled));
-  updatePanelUi();
-  updateModeUi();
-    updateSpeedButtons();
-    syncUrl();
-  });
+  for (const btn of simPresetButtons) {
+    btn.addEventListener('click', () => {
+      const sec = Number(btn.dataset.simSec);
+      simEpochMs = dayStartMs + sec * 1000;
+      simSliderEl.value = String(sec);
+      showToast(`${btn.textContent?.trim() ?? ''} に移動しました`);
+      syncUrl();
+    });
+  }
 
   simSliderEl.addEventListener('input', () => {
     const sec = Number(simSliderEl.value);
-    const dayStart = Date.parse('2026-06-08T00:00:00+09:00');
-    simEpochMs = dayStart + sec * 1000;
+    simEpochMs = dayStartMs + sec * 1000;
   });
 
   for (const btn of speedButtons) {
@@ -593,9 +758,10 @@ async function boot(): Promise<void> {
       const key = btn.dataset.view as ViewPresetKey;
       activeView = key;
       followMode = 'none';
-      updateFollowButtons();
+      updateFollowUi();
       updateViewButtons();
       mapHandle.flyToPreset(key);
+      if (isMobile()) setSheetState('peek');
       syncUrl();
     });
   }
@@ -624,31 +790,33 @@ async function boot(): Promise<void> {
     syncUrl();
   });
 
+  btnSettings.addEventListener('click', () => {
+    setSettingsOpen(!settingsOpen);
+  });
+
+  btnCloseSettings.addEventListener('click', () => {
+    setSettingsOpen(false);
+  });
+
   btnTogglePanel.addEventListener('click', () => {
     panelOpen = !panelOpen;
     updatePanelUi();
   });
 
-  let shareResetTimer: number | null = null;
   btnShare.addEventListener('click', async () => {
     const shareUrl = buildCurrentShareUrl(true);
     window.history.replaceState({}, '', shareUrl);
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
-        btnShare.textContent = 'コピー済';
+        showToast('現在の視点URLをコピーしました');
       } else {
-        btnShare.textContent = 'URL更新済';
+        showToast('アドレスバーのURLを更新しました');
       }
     } catch {
-      btnShare.textContent = 'URL更新済';
+      showToast('アドレスバーのURLを更新しました');
     }
-    btnShare.classList.add('is-active');
-    if (shareResetTimer !== null) window.clearTimeout(shareResetTimer);
-    shareResetTimer = window.setTimeout(() => {
-      btnShare.textContent = 'URL共有';
-      btnShare.classList.remove('is-active');
-    }, 2000);
+    setSettingsOpen(false);
   });
 
   for (const btn of weatherButtons) {
@@ -660,13 +828,14 @@ async function boot(): Promise<void> {
   }
 
   btnRefresh.addEventListener('click', () => {
-    void pollGtfsRt();
+    void pollGtfsRt(true);
   });
 
   btnDelayedOnly.addEventListener('click', () => {
     delayedOnly = !delayedOnly;
     btnDelayedOnly.classList.toggle('is-active', delayedOnly);
     btnDelayedOnly.setAttribute('aria-pressed', String(delayedOnly));
+    showToast(delayedOnly ? '3分以上遅延の車両のみ表示します' : '全車両を表示します');
   });
 
   for (const [code, rowBtn] of lineRowEls.entries()) {
@@ -694,50 +863,104 @@ async function boot(): Promise<void> {
       rowBtn.setAttribute('aria-pressed', 'true');
     }
     mapHandle.setLineFilter(visibleLines);
+    showToast('すべての路線を表示しました');
   });
 
-  btnFollow.addEventListener('click', () => {
+  function startFollow(mode: Exclude<FollowMode, 'none'>): void {
     if (!selectedId) return;
-    followMode = followMode === 'overhead' ? 'none' : 'overhead';
-    updateFollowButtons();
-  });
-
-  btnChase.addEventListener('click', () => {
-    if (!selectedId) return;
-    followMode = followMode === 'chase' ? 'none' : 'chase';
-    updateFollowButtons();
+    followMode = followMode === mode ? 'none' : mode;
+    updateFollowUi();
+    if (followMode === 'none') {
+      showToast('追尾を解除しました');
+      return;
+    }
     if (followMode === 'chase') {
       const s = vehicleLayer.getSmoothedState(selectedId);
       if (s) {
         mapHandle.map.flyTo({ center: [s.lng, s.lat], zoom: 16.0, pitch: 72, bearing: s.bearing, duration: 750 });
       }
+      showToast('車窓ビューで追尾します');
+    } else {
+      showToast('俯瞰追尾を開始しました');
     }
+    if (isMobile()) setSheetState('peek');
+  }
+
+  btnFollow.addEventListener('click', () => startFollow('overhead'));
+  btnChase.addEventListener('click', () => startFollow('chase'));
+
+  btnFollowSwitch.addEventListener('click', () => {
+    if (followMode === 'chase') startFollow('overhead');
+    else startFollow('chase');
+  });
+
+  btnFollowStop.addEventListener('click', () => {
+    followMode = 'none';
+    updateFollowUi();
+    showToast('追尾を解除しました');
   });
 
   btnCloseDetail.addEventListener('click', () => {
-    selectedId = null;
-    followMode = 'none';
-    updateFollowButtons();
-    vehicleLayer.setSelected(null);
-    detailEl.hidden = true;
+    clearSelection();
+    if (isMobile()) setSheetState('peek');
   });
 
   btnCloseStation.addEventListener('click', () => {
     selectedStation = null;
     stationBoardEl.hidden = true;
+    if (isMobile()) setSheetState('peek');
+  });
+
+  // Global keyboard shortcuts & click-outside dismissal
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+      e.preventDefault();
+      if (!isMobile() && !panelOpen) {
+        panelOpen = true;
+        updatePanelUi();
+      }
+      searchInputEl.focus();
+    } else if (e.key === 'Escape') {
+      if (settingsOpen) {
+        setSettingsOpen(false);
+      } else if (!searchResultsEl.hidden) {
+        clearSearch();
+      } else if (selectedId || selectedStation) {
+        clearSelection();
+        if (isMobile()) setSheetState('peek');
+      }
+    }
+  });
+
+  document.addEventListener('pointerdown', (e) => {
+    const target = e.target as Node | null;
+    if (!target) return;
+    if (settingsOpen && !settingsPopoverEl.contains(target) && !btnSettings.contains(target)) {
+      setSettingsOpen(false);
+    }
+    if (
+      !searchResultsEl.hidden &&
+      !searchResultsEl.contains(target) &&
+      target !== searchInputEl &&
+      !btnClearSearch.contains(target)
+    ) {
+      searchResultsEl.hidden = true;
+    }
   });
 
   btnBuildings.classList.toggle('is-active', buildings3dEnabled);
   btnBuildings.setAttribute('aria-pressed', String(buildings3dEnabled));
   btnMountains.classList.toggle('is-active', mountains3dEnabled);
   btnMountains.setAttribute('aria-pressed', String(mountains3dEnabled));
+  setSheetState('peek');
   updatePanelUi();
   updateModeUi();
   updateViewButtons();
   updateLightButtons();
   updateWeatherButtons();
   updateSpeedButtons();
-  updateFollowButtons();
+  updateFollowUi();
   void pollGtfsRt();
   void refreshWeather();
   window.setInterval(() => void pollGtfsRt(), POLL_MS);
@@ -809,6 +1032,9 @@ async function boot(): Promise<void> {
       activeCountEl.textContent = String(displayedVehicles.length);
       liveCountEl.textContent = liveMode ? String(liveTotal) : '0';
       delayedCountEl.textContent = String(delayedTotal);
+      sheetSummaryEl.textContent = liveMode
+        ? `運行 ${displayedVehicles.length}台 · GPS ${liveTotal} · 遅延 ${delayedTotal}`
+        : `時刻再生 ${displayedVehicles.length}台 · ${formatHm(parts.secOfDay)}`;
 
       if (!liveMode) {
         feedStatusEl.textContent = simSpeed === 0 ? '時刻表シミュレーション一時停止' : '時刻表シミュレーション中';
@@ -832,13 +1058,16 @@ async function boot(): Promise<void> {
         stateBannerEl.hidden = false;
         stateBannerEl.className = 'state-banner';
         stateBannerEl.textContent =
-          '現在表示中の系統で運行している車両はありません。営業時間外の場合は「朝ラッシュ 08:00」で運行の様子を確認できます。';
+          '現在表示中の系統で運行している車両はありません。営業時間外の場合は「時刻再生」で運行の様子を確認できます。';
       } else {
         stateBannerEl.hidden = true;
       }
 
       mapHandle.updateHitPoints(displayedVehicles);
-      if (selectedId) renderDetail();
+      if (selectedId) {
+        renderDetail();
+        updateFollowUi();
+      }
       if (selectedStation && nowMs - lastBoardUpdateMs >= 2000) {
         lastBoardUpdateMs = nowMs;
         renderStationBoard(epochMs);
