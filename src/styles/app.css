@@ -13,8 +13,10 @@ body {
 
 .app-shell {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
+  height: 100dvh;
   background: var(--color-paper);
   color: var(--color-ink);
 }
@@ -202,7 +204,7 @@ body {
   top: var(--space-md);
   left: var(--space-md);
   width: 316px;
-  max-height: calc(100% - var(--space-xl));
+  max-height: calc(100% - var(--space-md) - var(--space-xl));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -884,18 +886,14 @@ body {
 }
 
 .map-credits {
-  position: absolute;
-  right: var(--space-sm);
-  bottom: var(--space-sm);
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
+  gap: 0 var(--space-xs);
   padding: var(--space-2xs) var(--space-xs);
-  border: var(--rule-hair) solid var(--color-ink);
-  background: var(--color-scrim);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper);
   color: var(--color-ink-2);
   font-size: var(--text-xs);
-  z-index: var(--z-raised);
 }
 
 .map-credits span {
@@ -938,14 +936,10 @@ body {
 
   .ops-panel {
     top: auto;
-    bottom: var(--space-sm);
+    bottom: var(--space-xl);
     left: var(--space-sm);
-    right: var(--space-sm);
+    right: calc(var(--space-xl) + var(--space-xs));
     width: auto;
-    max-height: 46vh;
-  }
-
-  .map-credits {
-    display: none;
+    max-height: min(46dvh, calc(100% - var(--space-xl) - var(--space-xs)));
   }
 }

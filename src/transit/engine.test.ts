@@ -11,8 +11,8 @@ import {
   snapToShape,
   type ToyamaDataset,
 } from './engine.ts';
-import { resolveLightingPhase } from '../map/lighting.ts';
-import { clampPlainElevation, sanitizeElevationGrid } from '../map/flatPlainDem.ts';
+import { resolveLightingPhase, toMapboxLightPreset } from '../map/lighting.ts';
+import { vehicleModelAltitude } from '../render/TramLayer.ts';
 import { classifyWmoCode } from '../render/WeatherOverlay.ts';
 import { buildShareUrl, parseShareState } from '../ui/shareState.ts';
 
@@ -195,33 +195,30 @@ test('computeStationDepartures returns sorted departures with live delay applied
   assert.equal(shifted.depSec, deps[0].depSec + 300);
 });
 
-test('flat-plain DEM clamps Toyama plain to 0m while preserving Tateyama peaks, and Toyama flights climb smoothly', () => {
-  // Plain elevations (Iwasehama 2m, Toyama Station 10m, Airport 26m, Takaoka 10m, Tateyama town 110m) must stay 0m
-  assert.equal(clampPlainElevation(2), 0);
-  assert.equal(clampPlainElevation(10), 0);
-  assert.equal(clampPlainElevation(180), 0);
-  // Corrupt Terrarium NoData spike (32,767m) must clamp to 0m
-  assert.equal(clampPlainElevation(32767), 0);
-  // Mt. Tateyama peak (3,015m) stays dramatic 3D alpine relief
-  assert.ok(clampPlainElevation(3015) > 2700, 'Expected Tateyama peak > 2700m after plain clamp');
+test('vehicles use the rendered Mapbox terrain elevation and retain their own height above it', () => {
+  assert.equal(vehicleModelAltitude({ vehicleType: 'tram', altitudeMeters: 0 }, 17), 17.6);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'bus', altitudeMeters: 0 }, null), 0.6);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'rail', altitudeMeters: 0 }, 1300), 1300.6);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'shinkansen', altitudeMeters: 0 }, 10), 18.5);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'flight', altitudeMeters: 0 }, 24), 25.5);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'flight', altitudeMeters: 1200 }, 24), 1225.5);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'flight', altitudeMeters: 1200 }, undefined), 1201.5);
+});
 
-  // Ashiarai-gata Lanczos ringing grid: NoData spike + negative trough + positive ringing lobes all flatten to 0m
-  const grid = new Float32Array(11 * 11).fill(2);
-  grid[5 * 11 + 5] = 32767;
-  grid[5 * 11 + 4] = -3232;
-  grid[5 * 11 + 3] = 645;
-  grid[5 * 11 + 7] = 702;
-  const sanitized = sanitizeElevationGrid(grid, 11, 11);
-  for (let i = 0; i < sanitized.length; i++) {
-    assert.equal(sanitized[i], 0, `Expected Ashiarai-gata spike/ringing pixel ${i} to be 0m, got ${sanitized[i]}`);
-  }
+test('all Toyama lighting phases map to Mapbox Standard light presets', () => {
+  assert.equal(toMapboxLightPreset('dawn'), 'dawn');
+  assert.equal(toMapboxLightPreset('day'), 'day');
+  assert.equal(toMapboxLightPreset('sunset'), 'dusk');
+  assert.equal(toMapboxLightPreset('night'), 'night');
+});
 
-  // Weather code classification
+test('WMO codes distinguish snow, rain, and clear weather', () => {
   assert.equal(classifyWmoCode(73, 0, 0).effect, 'snow');
   assert.equal(classifyWmoCode(61, 0, 1.2).effect, 'rain');
   assert.equal(classifyWmoCode(1, 0, 0).effect, 'clear');
+});
 
-  // Toyama Airport flight active at 08:06 JST (ANA314 departed 08:02) with positive altitude over Toyama Bay
+test('Toyama Airport flights climb and the dataset includes the World Heritage and Maidohaya buses', () => {
   const vehicles = computeActiveVehicles({
     dataset,
     shapeIndex,
