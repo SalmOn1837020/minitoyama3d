@@ -1,4 +1,5 @@
 import 'mapbox-gl/dist/mapbox-gl.css';
+import mapboxgl from 'mapbox-gl';
 import {
   createToyamaMap,
   MapboxAuthorizationError,
@@ -6,9 +7,7 @@ import {
   type ViewPresetKey,
 } from './map/createMap';
 import {
-  computeLookAheadCenter,
   FollowCamera,
-  getChaseEntryCamera,
   WINDOW_SEAT_OFFSETS,
   type FollowMode,
   type WindowSeat,
@@ -447,16 +446,37 @@ async function boot(): Promise<void> {
     return;
   }
 
-  function syncFollowCamFromMap(captureBearingOffset: boolean): void {
+  function syncFollowCamFromMap(opts: {
+    captureBearing?: boolean;
+    capturePitch?: boolean;
+    captureEyeHeight?: boolean;
+  }): void {
     if (followMode === 'none') return;
-    const c = mapHandle.map.getCenter();
     const s = selectedId ? vehicleLayer.getSmoothedState(selectedId) : null;
-    followCam.syncFromMap(
-      c.lng,
-      c.lat,
-      mapHandle.map.getBearing(),
-      captureBearingOffset && followMode === 'chase' && s ? s.bearing : undefined,
-    );
+    if (followMode === 'chase') {
+      const free = mapHandle.map.getFreeCameraOptions();
+      const pos = free.position;
+      const ll = pos ? pos.toLngLat() : mapHandle.map.getCenter();
+      const alt = pos ? pos.toAltitude() : undefined;
+      const ground = s ? (mapHandle.map.queryTerrainElevation([s.lng, s.lat], { exaggerated: true }) ?? 0) : 0;
+      followCam.syncFromCamera({
+        lng: ll.lng,
+        lat: ll.lat,
+        altitudeMeters: alt,
+        pitch: mapHandle.map.getPitch(),
+        bearing: mapHandle.map.getBearing(),
+        vehicleBearing: opts.captureBearing && s ? s.bearing : undefined,
+        capturePitch: opts.capturePitch,
+        captureEyeHeightFromGround: opts.captureEyeHeight ? ground : undefined,
+      });
+    } else {
+      const c = mapHandle.map.getCenter();
+      followCam.syncFromCamera({
+        lng: c.lng,
+        lat: c.lat,
+        bearing: mapHandle.map.getBearing(),
+      });
+    }
     updateFollowUi();
   }
 
@@ -478,7 +498,7 @@ async function boot(): Promise<void> {
   const stopMiddleOrbit = (): void => {
     if (!middleOrbiting) return;
     middleOrbiting = false;
-    syncFollowCamFromMap(true);
+    syncFollowCamFromMap({ captureBearing: true, capturePitch: true });
   };
   window.addEventListener('mouseup', stopMiddleOrbit);
   window.addEventListener('blur', stopMiddleOrbit);
@@ -492,7 +512,7 @@ async function boot(): Promise<void> {
   mapHandle.map.on('zoomend', () => {
     if (!userZooming) return;
     userZooming = false;
-    syncFollowCamFromMap(false);
+    syncFollowCamFromMap({ captureEyeHeight: true });
   });
   mapHandle.map.on('rotatestart', (e) => {
     if (applyingFollowCam || enteringFollow || !e.originalEvent) return;
@@ -501,7 +521,7 @@ async function boot(): Promise<void> {
   mapHandle.map.on('rotateend', () => {
     if (!userRotating) return;
     userRotating = false;
-    syncFollowCamFromMap(true);
+    syncFollowCamFromMap({ captureBearing: true });
   });
   mapHandle.map.on('pitchstart', (e) => {
     if (applyingFollowCam || enteringFollow || !e.originalEvent) return;
@@ -510,12 +530,12 @@ async function boot(): Promise<void> {
   mapHandle.map.on('pitchend', () => {
     if (!userPitching) return;
     userPitching = false;
-    syncFollowCamFromMap(false);
+    syncFollowCamFromMap({ capturePitch: true });
   });
   mapHandle.map.on('moveend', () => {
     if (!enteringFollow) return;
     enteringFollow = false;
-    syncFollowCamFromMap(false);
+    syncFollowCamFromMap({});
   });
 
   // Cancel camera follow on deliberate single-finger/left-button pan, never on 2-finger pinch/orbit
@@ -1098,19 +1118,9 @@ async function boot(): Promise<void> {
     const s = vehicleLayer.getSmoothedState(selectedId);
     const activeVehicle = displayedVehicles.find((v) => v.id === selectedId);
     if (followMode === 'chase') {
-      if (s) {
-        const entry = getChaseEntryCamera(activeVehicle?.vehicleType ?? 'tram');
-        const targetCenter = computeLookAheadCenter(s.lng, s.lat, s.bearing, entry.zoom, entry.pitch);
-        enteringFollow = true;
-        mapHandle.map.flyTo({
-          center: targetCenter,
-          zoom: entry.zoom,
-          pitch: entry.pitch,
-          bearing: s.bearing,
-          duration: 800,
-        });
-      }
-      showToast('車窓ビューに乗車（左窓・前面・右窓を切替できます）');
+      followCam.configureCab(activeVehicle?.vehicleType ?? 'tram');
+      syncFollowCamFromMap({});
+      showToast('一人称車窓ビューに乗車（左窓・前面・右窓を切替できます）');
     } else {
       if (s) {
         enteringFollow = true;
@@ -1133,17 +1143,7 @@ async function boot(): Promise<void> {
     btn.addEventListener('click', () => {
       if (followMode !== 'chase' || !selectedId) return;
       const seat = btn.dataset.seat as WindowSeat;
-      const offset = WINDOW_SEAT_OFFSETS[seat];
-      followCam.setBearingOffset(offset);
-      const s = vehicleLayer.getSmoothedState(selectedId);
-      if (s) {
-        const targetBearing = ((s.bearing + offset) % 360 + 360) % 360;
-        const zoom = mapHandle.map.getZoom();
-        const pitch = Math.max(mapHandle.map.getPitch(), 74);
-        const targetCenter = computeLookAheadCenter(s.lng, s.lat, targetBearing, zoom, pitch);
-        enteringFollow = true;
-        mapHandle.map.easeTo({ center: targetCenter, bearing: targetBearing, pitch, duration: 480 });
-      }
+      followCam.setBearingOffset(WINDOW_SEAT_OFFSETS[seat]);
       updateFollowUi();
     });
   }
@@ -1309,19 +1309,27 @@ async function boot(): Promise<void> {
     if (followMode !== 'none' && selectedId && !userControllingCamera) {
       const s = vehicleLayer.getSmoothedState(selectedId);
       if (s) {
+        const activeVehicle = displayedVehicles.find((v) => v.id === selectedId);
+        const groundElev =
+          followMode === 'chase'
+            ? (mapHandle.map.queryTerrainElevation([s.lng, s.lat], { exaggerated: true }) ?? 0)
+            : 0;
         const nextCam = followCam.step({
           mode: followMode,
           vehicleLng: s.lng,
           vehicleLat: s.lat,
           vehicleBearing: s.bearing,
-          currentZoom: mapHandle.map.getZoom(),
-          currentPitch: mapHandle.map.getPitch(),
+          vehicleAltitudeMeters: activeVehicle?.altitudeMeters ?? 0,
+          groundElevationMeters: groundElev,
           dtSec,
         });
         applyingFollowCam = true;
         try {
-          if (nextCam.bearing !== undefined) {
-            mapHandle.map.jumpTo({ center: nextCam.center, bearing: nextCam.bearing });
+          if (nextCam.kind === 'first-person') {
+            const free = mapHandle.map.getFreeCameraOptions();
+            free.position = mapboxgl.MercatorCoordinate.fromLngLat(nextCam.position, nextCam.altitudeMeters);
+            free.setPitchBearing(nextCam.pitch, nextCam.bearing);
+            mapHandle.map.setFreeCameraOptions(free);
           } else {
             mapHandle.map.jumpTo({ center: nextCam.center });
           }

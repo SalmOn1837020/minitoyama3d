@@ -470,8 +470,9 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
 
     const activeIds = new Set<string>();
     const zoom = this.map.getZoom();
-    // Bold miniature scale across both prefecture-wide overview (zoom 10) and Toyama Station close-up (zoom 15.5)
-    const baseScale = Math.max(2.2, Math.min(28, Math.pow(2, 16.4 - zoom) * 1.15));
+    // True 1:1 meter scale in close-up 1st-person Window View so oncoming vehicles pass at realistic street size
+    const minScale = this.chaseMode ? 1.0 : 2.2;
+    const baseScale = Math.max(minScale, Math.min(28, Math.pow(2, 16.4 - zoom) * 1.15));
 
     for (const v of this.vehicles) {
       activeIds.add(v.id);
@@ -534,8 +535,8 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
       state.mesh.scale.setScalar(baseScale * typeMul);
       const isSelected = v.id === this.selectedId;
       const inCabView = isSelected && this.chaseMode;
-      // Hide host vehicle mesh at eye-level cab zoom so windshield view stays unobstructed; reappears if zoomed out
-      state.mesh.visible = !(inCabView && zoom >= 17.2);
+      // Hide host vehicle mesh in 1st-person cab view so own roof never blocks the windshield; reappears if zoomed out
+      state.mesh.visible = !(inCabView && zoom >= 16.8);
       state.ring.visible = isSelected && !this.chaseMode;
       if (!isSelected && v.waitingSignalId) {
         state.delayRing.material = SHARED.signalRing;

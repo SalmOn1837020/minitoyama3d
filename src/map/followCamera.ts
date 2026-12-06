@@ -9,8 +9,8 @@ export const WINDOW_SEAT_OFFSETS: Record<WindowSeat, number> = {
   right: 75,
 };
 
-const METERS_PER_LAT = 110970;
-const METERS_PER_LNG = 111320 * Math.cos((36.7 * Math.PI) / 180);
+export const MIN_CAB_EYE_METERS = 4.0;
+export const MAX_CAB_EYE_METERS = 350.0;
 
 export function wrapAngleDeg(deg: number): number {
   let a = ((deg + 180) % 360 + 360) % 360 - 180;
@@ -23,64 +23,88 @@ export function lerpAngleDeg(from: number, to: number, t: number): number {
   return ((from + diff * t) % 360 + 360) % 360;
 }
 
-/** Recommended initial zoom & pitch when entering eye-level Window View by vehicle type. */
-export function getChaseEntryCamera(vehicleType: VehicleType): { zoom: number; pitch: number } {
-  if (vehicleType === 'flight') return { zoom: 15.0, pitch: 76 };
-  if (vehicleType === 'shinkansen') return { zoom: 16.8, pitch: 80 };
-  if (vehicleType === 'rail') return { zoom: 17.2, pitch: 80 };
-  return { zoom: 18.0, pitch: 81 };
+/** Default 1st-person cab eye height (meters above ground) and pitch by vehicle type. */
+export function getCabEyeDefaults(vehicleType: VehicleType): { eyeHeightMeters: number; pitch: number } {
+  if (vehicleType === 'flight') return { eyeHeightMeters: 28, pitch: 78 };
+  if (vehicleType === 'shinkansen') return { eyeHeightMeters: 7.5, pitch: 83 };
+  if (vehicleType === 'rail') return { eyeHeightMeters: 7.5, pitch: 83 };
+  return { eyeHeightMeters: 5.5, pitch: 83 };
 }
 
-/**
- * Compute forward/window look-ahead point so the camera sits at eye level looking
- * out the front windshield or side window rather than down at the vehicle roof.
- */
-export function computeLookAheadCenter(
-  lng: number,
-  lat: number,
-  bearingDeg: number,
-  zoom: number,
-  pitchDeg: number,
-): [number, number] {
-  if (pitchDeg < 35) return [lng, lat];
-  const pitchWeight = Math.min(1, (pitchDeg - 35) / 35);
-  const meters = Math.max(36, Math.min(280, 110 * Math.pow(2, 16.5 - zoom))) * pitchWeight;
-  const rad = (bearingDeg * Math.PI) / 180;
-  const dLng = (Math.sin(rad) * meters) / METERS_PER_LNG;
-  const dLat = (Math.cos(rad) * meters) / METERS_PER_LAT;
-  return [lng + dLng, lat + dLat];
-}
-
-export interface FollowCameraUpdate {
+export interface OverheadCameraUpdate {
+  kind: 'overhead';
   center: [number, number];
-  bearing?: number;
 }
 
+export interface FirstPersonCameraUpdate {
+  kind: 'first-person';
+  position: [number, number];
+  altitudeMeters: number;
+  pitch: number;
+  bearing: number;
+}
+
+export type FollowCameraUpdate = OverheadCameraUpdate | FirstPersonCameraUpdate;
+
 /**
- * Stateful camera controller for Overhead Follow and Chase View.
- * Never touches zoom or pitch per-frame so native wheel/pinch/button zoom and tilt
- * behave identically to free-camera mode, and supports relative side-window rotation.
+ * Stateful camera controller for Overhead Follow (diorama) and true 1st-person Window View.
+ * In Window View, places the camera EYE directly at the vehicle's coordinates using Mapbox
+ * FreeCameraOptions so surrounding buildings behind the vehicle or on curves never occlude the view.
  */
 export class FollowCamera {
   private camLng = 0;
   private camLat = 0;
+  private camAlt = 0;
+  private camPitch = 83;
   private camBearing = 0;
   private initialized = false;
   private bearingOffsetDeg = 0;
+  private targetEyeHeightMeters = 5.5;
+  private targetPitch = 83;
 
   reset(): void {
     this.initialized = false;
     this.bearingOffsetDeg = 0;
   }
 
-  /** Resync smoothed camera state from the live map after a user zoom/rotate/entry flyTo ends. */
-  syncFromMap(centerLng: number, centerLat: number, mapBearing: number, vehicleBearing?: number): void {
-    this.camLng = centerLng;
-    this.camLat = centerLat;
-    this.camBearing = ((mapBearing % 360) + 360) % 360;
+  /** Configure default eye height & pitch when boarding a vehicle in 1st-person Window View. */
+  configureCab(vehicleType: VehicleType): void {
+    const def = getCabEyeDefaults(vehicleType);
+    this.targetEyeHeightMeters = def.eyeHeightMeters;
+    this.targetPitch = def.pitch;
+    this.bearingOffsetDeg = 0;
+  }
+
+  /** Seed smoothed eye coordinates from the current live camera for a seamless dive into the cab or resume after gestures. */
+  syncFromCamera(params: {
+    lng: number;
+    lat: number;
+    altitudeMeters?: number;
+    pitch?: number;
+    bearing: number;
+    vehicleBearing?: number;
+    capturePitch?: boolean;
+    captureEyeHeightFromGround?: number;
+  }): void {
+    this.camLng = params.lng;
+    this.camLat = params.lat;
+    if (params.altitudeMeters !== undefined && Number.isFinite(params.altitudeMeters)) {
+      this.camAlt = params.altitudeMeters;
+      if (params.captureEyeHeightFromGround !== undefined) {
+        const rel = params.altitudeMeters - Math.max(0, params.captureEyeHeightFromGround);
+        this.targetEyeHeightMeters = Math.max(MIN_CAB_EYE_METERS, Math.min(MAX_CAB_EYE_METERS, rel));
+      }
+    }
+    if (params.pitch !== undefined && Number.isFinite(params.pitch)) {
+      this.camPitch = params.pitch;
+      if (params.capturePitch) {
+        this.targetPitch = Math.max(0, Math.min(85, params.pitch));
+      }
+    }
+    this.camBearing = ((params.bearing % 360) + 360) % 360;
     this.initialized = true;
-    if (vehicleBearing !== undefined) {
-      this.bearingOffsetDeg = wrapAngleDeg(mapBearing - vehicleBearing);
+    if (params.vehicleBearing !== undefined) {
+      this.bearingOffsetDeg = wrapAngleDeg(params.bearing - params.vehicleBearing);
     }
   }
 
@@ -88,12 +112,12 @@ export class FollowCamera {
     this.bearingOffsetDeg = wrapAngleDeg(deg);
   }
 
-  resetBearingOffset(): void {
-    this.bearingOffsetDeg = 0;
-  }
-
   getBearingOffsetDeg(): number {
     return this.bearingOffsetDeg;
+  }
+
+  getTargetEyeHeightMeters(): number {
+    return this.targetEyeHeightMeters;
   }
 
   getActiveSeat(): WindowSeat | null {
@@ -110,47 +134,57 @@ export class FollowCamera {
     vehicleLng: number;
     vehicleLat: number;
     vehicleBearing: number;
-    currentZoom: number;
-    currentPitch: number;
+    vehicleAltitudeMeters: number;
+    groundElevationMeters: number;
     dtSec: number;
   }): FollowCameraUpdate {
-    const { mode, vehicleLng, vehicleLat, vehicleBearing, currentZoom, currentPitch, dtSec } = params;
+    const {
+      mode,
+      vehicleLng,
+      vehicleLat,
+      vehicleBearing,
+      vehicleAltitudeMeters,
+      groundElevationMeters,
+      dtSec,
+    } = params;
+
     const targetBearing = ((vehicleBearing + this.bearingOffsetDeg) % 360 + 360) % 360;
+    const baseGround = Math.max(0, groundElevationMeters);
+    const targetAlt =
+      vehicleAltitudeMeters > 0
+        ? baseGround + Math.max(this.targetEyeHeightMeters, vehicleAltitudeMeters + 12)
+        : baseGround + this.targetEyeHeightMeters;
 
     if (!this.initialized) {
+      this.camLng = vehicleLng;
+      this.camLat = vehicleLat;
+      this.camAlt = targetAlt;
+      this.camPitch = this.targetPitch;
       this.camBearing = targetBearing;
-      const [initLng, initLat] =
-        mode === 'chase'
-          ? computeLookAheadCenter(vehicleLng, vehicleLat, targetBearing, currentZoom, currentPitch)
-          : [vehicleLng, vehicleLat];
-      this.camLng = initLng;
-      this.camLat = initLat;
       this.initialized = true;
     }
 
-    const posAlpha = 1 - Math.exp(-7.5 * dtSec);
+    const posAlpha = 1 - Math.exp(-8.0 * dtSec);
+    this.camLng += (vehicleLng - this.camLng) * posAlpha;
+    this.camLat += (vehicleLat - this.camLat) * posAlpha;
+
     if (mode === 'chase') {
-      // Gentle angular damping avoids sudden camera whip on tight 90-degree tram turns
-      const rotAlpha = 1 - Math.exp(-2.8 * dtSec);
+      const altAlpha = 1 - Math.exp(-5.0 * dtSec);
+      const rotAlpha = 1 - Math.exp(-4.2 * dtSec);
+      this.camAlt += (targetAlt - this.camAlt) * altAlpha;
+      this.camPitch += (this.targetPitch - this.camPitch) * altAlpha;
       this.camBearing = lerpAngleDeg(this.camBearing, targetBearing, rotAlpha);
-      const [targetLng, targetLat] = computeLookAheadCenter(
-        vehicleLng,
-        vehicleLat,
-        this.camBearing,
-        currentZoom,
-        currentPitch,
-      );
-      this.camLng += (targetLng - this.camLng) * posAlpha;
-      this.camLat += (targetLat - this.camLat) * posAlpha;
       return {
-        center: [this.camLng, this.camLat],
+        kind: 'first-person',
+        position: [this.camLng, this.camLat],
+        altitudeMeters: Math.max(baseGround + MIN_CAB_EYE_METERS, this.camAlt),
+        pitch: Math.max(0, Math.min(85, this.camPitch)),
         bearing: this.camBearing,
       };
     }
 
-    this.camLng += (vehicleLng - this.camLng) * posAlpha;
-    this.camLat += (vehicleLat - this.camLat) * posAlpha;
     return {
+      kind: 'overhead',
       center: [this.camLng, this.camLat],
     };
   }

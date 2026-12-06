@@ -1,75 +1,96 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  computeLookAheadCenter,
   FollowCamera,
-  getChaseEntryCamera,
+  getCabEyeDefaults,
+  MIN_CAB_EYE_METERS,
   WINDOW_SEAT_OFFSETS,
   wrapAngleDeg,
 } from './followCamera.ts';
 
-test('computeLookAheadCenter shifts camera ahead of vehicle when pitched and stays centered in top-down view', () => {
-  const [lngTop, latTop] = computeLookAheadCenter(137.2133, 36.7016, 0, 16, 0);
-  assert.equal(lngTop, 137.2133);
-  assert.equal(latTop, 36.7016);
-
-  const [lngAhead, latAhead] = computeLookAheadCenter(137.2133, 36.7016, 0, 16, 68);
-  assert.ok(Math.abs(lngAhead - 137.2133) < 1e-6);
-  assert.ok(latAhead > 36.7016 + 0.0004, `Expected northward look-ahead, got ${latAhead}`);
-});
-
-test('FollowCamera damps sharp turns smoothly and preserves user side-window bearing offset', () => {
+test('FollowCamera places eye directly at vehicle coordinates above terrain in 1st-person mode', () => {
   const cam = new FollowCamera();
-  cam.syncFromMap(137.2133, 36.7016, 0, 0);
+  cam.configureCab('tram');
 
-  // Vehicle makes a sharp 90-degree turn east: camera should turn gradually, not whip in one frame
-  const step1 = cam.step({
+  const u = cam.step({
     mode: 'chase',
     vehicleLng: 137.2133,
     vehicleLat: 36.7016,
     vehicleBearing: 90,
-    currentZoom: 16,
-    currentPitch: 68,
-    dtSec: 0.05,
+    vehicleAltitudeMeters: 0,
+    groundElevationMeters: 12,
+    dtSec: 0.016,
   });
-  assert.ok(step1.bearing !== undefined && step1.bearing > 5 && step1.bearing < 30, `Expected damped turn, got ${step1.bearing}`);
+  assert.equal(u.kind, 'first-person');
+  assert.deepEqual(u.position, [137.2133, 36.7016]);
+  assert.equal(u.altitudeMeters, 12 + getCabEyeDefaults('tram').eyeHeightMeters);
+  assert.equal(u.pitch, 83);
+  assert.equal(u.bearing, 90);
+});
 
-  // User rotates camera 60 degrees right to look out the side window
-  cam.syncFromMap(137.2133, 36.7016, 150, 90);
-  assert.equal(Math.round(cam.getBearingOffsetDeg()), 60);
+test('FollowCamera climbs with flights and preserves user eye-height, pitch, and window seat offset', () => {
+  const cam = new FollowCamera();
+  cam.configureCab('tram');
+  cam.syncFromCamera({ lng: 137.2133, lat: 36.7016, altitudeMeters: 15, pitch: 83, bearing: 0, vehicleBearing: 0 });
 
-  // When vehicle later turns to heading 120, target bearing becomes 180 (preserving 60-deg side offset)
-  let latest = 150;
+  // User zooms out to 45m above ground (10m ground -> 55m absolute) and turns to right window (+75 deg)
+  cam.syncFromCamera({
+    lng: 137.2133,
+    lat: 36.7016,
+    altitudeMeters: 55,
+    pitch: 74,
+    bearing: 75,
+    vehicleBearing: 0,
+    capturePitch: true,
+    captureEyeHeightFromGround: 10,
+  });
+  assert.equal(cam.getTargetEyeHeightMeters(), 45);
+  assert.equal(cam.getActiveSeat(), 'right');
+
+  // Vehicle turns to heading 120 -> camera smoothly turns to 195 while keeping 45m height above ground
+  let latestAlt = 55;
+  let latestBearing = 75;
   for (let i = 0; i < 60; i++) {
     const u = cam.step({
       mode: 'chase',
       vehicleLng: 137.2133,
       vehicleLat: 36.7016,
       vehicleBearing: 120,
-      currentZoom: 16,
-      currentPitch: 68,
+      vehicleAltitudeMeters: 0,
+      groundElevationMeters: 10,
       dtSec: 0.05,
     });
-    latest = u.bearing ?? latest;
+    assert.equal(u.kind, 'first-person');
+    latestAlt = u.altitudeMeters;
+    latestBearing = u.bearing;
   }
-  assert.ok(Math.abs(wrapAngleDeg(latest - 180)) < 1.5, `Expected bearing to converge to 180, got ${latest}`);
-});
+  assert.ok(Math.abs(latestAlt - 55) < 0.5, `Expected altitude ~55m, got ${latestAlt}`);
+  assert.ok(Math.abs(wrapAngleDeg(latestBearing - 195)) < 1.5, `Expected bearing ~195, got ${latestBearing}`);
 
-test('getChaseEntryCamera scales default zoom by vehicle speed class and uses eye-level pitch', () => {
-  const tram = getChaseEntryCamera('tram');
-  const shinkansen = getChaseEntryCamera('shinkansen');
-  const flight = getChaseEntryCamera('flight');
-  assert.ok(tram.zoom > shinkansen.zoom && shinkansen.zoom > flight.zoom);
-  assert.ok(tram.pitch >= 80 && shinkansen.pitch >= 80);
-});
-
-test('FollowCamera resolves left, front, and right window seat presets cleanly', () => {
-  const cam = new FollowCamera();
-  assert.equal(cam.getActiveSeat(), 'front');
+  // Seat preset switching and minimum eye-height floor
   cam.setBearingOffset(WINDOW_SEAT_OFFSETS.left);
   assert.equal(cam.getActiveSeat(), 'left');
-  cam.setBearingOffset(WINDOW_SEAT_OFFSETS.right);
-  assert.equal(cam.getActiveSeat(), 'right');
-  cam.setBearingOffset(180);
-  assert.equal(cam.getActiveSeat(), null);
+  cam.syncFromCamera({
+    lng: 137.2133,
+    lat: 36.7016,
+    altitudeMeters: 1,
+    bearing: 0,
+    captureEyeHeightFromGround: 10,
+  });
+  assert.equal(cam.getTargetEyeHeightMeters(), MIN_CAB_EYE_METERS);
+
+  // Flight climbs into the sky
+  const flightCam = new FollowCamera();
+  flightCam.configureCab('flight');
+  const fu = flightCam.step({
+    mode: 'chase',
+    vehicleLng: 137.18,
+    vehicleLat: 36.65,
+    vehicleBearing: 10,
+    vehicleAltitudeMeters: 900,
+    groundElevationMeters: 25,
+    dtSec: 0.016,
+  });
+  assert.equal(fu.kind, 'first-person');
+  assert.equal(fu.altitudeMeters, 25 + 900 + 12);
 });
