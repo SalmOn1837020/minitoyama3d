@@ -37,6 +37,7 @@ export interface ToyamaMapHandle {
   setBuildings3dEnabled(enabled: boolean): void;
   setMountains3dEnabled(enabled: boolean): void;
   setSignalsEnabled(enabled: boolean): void;
+  setTrafficEnabled(enabled: boolean): void;
   setWaitingSignals(signalIds: ReadonlySet<string>): void;
   setLighting(phase: LightingPhase): void;
   setLineFilter(visibleLines: Set<string>): void;
@@ -368,6 +369,9 @@ export async function createToyamaMap(
           if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
         }
       },
+      setTrafficEnabled(enabled) {
+        setTrafficLayerEnabled(map, enabled);
+      },
       setWaitingSignals(signalIds) {
         const sorted = [...signalIds].sort();
         const key = sorted.join(',');
@@ -544,6 +548,49 @@ function setTerrainEnabled(map: mapboxgl.Map, enabled: boolean): void {
     });
   }
   map.setTerrain(enabled ? { source: TERRAIN_SOURCE_ID, exaggeration: 1 } : null);
+}
+
+const TRAFFIC_SOURCE_ID = 'mapbox-traffic';
+const TRAFFIC_LAYER_ID = 'mapbox-traffic-line';
+
+function setTrafficLayerEnabled(map: mapboxgl.Map, enabled: boolean): void {
+  if (enabled && !map.getSource(TRAFFIC_SOURCE_ID)) {
+    map.addSource(TRAFFIC_SOURCE_ID, {
+      type: 'vector',
+      url: 'mapbox://mapbox.mapbox-traffic-v1',
+    });
+    map.addLayer({
+      id: TRAFFIC_LAYER_ID,
+      type: 'line',
+      slot: 'bottom',
+      source: TRAFFIC_SOURCE_ID,
+      'source-layer': 'traffic',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-emissive-strength': 1,
+        'line-color': [
+          'match',
+          ['get', 'congestion'],
+          'low',
+          '#22c55e',
+          'moderate',
+          '#f59e0b',
+          'heavy',
+          '#ef4444',
+          'severe',
+          '#991b1b',
+          '#64748b',
+        ],
+        'line-opacity': ['match', ['get', 'congestion'], 'low', 0.42, 0.85],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.4, 14, 3.0, 16, 4.8],
+        // Offset to the left side for Japan's left-hand traffic
+        'line-offset': ['interpolate', ['linear'], ['zoom'], 12, -0.8, 15, -2.0],
+      },
+    });
+  }
+  if (map.getLayer(TRAFFIC_LAYER_ID)) {
+    map.setLayoutProperty(TRAFFIC_LAYER_ID, 'visibility', enabled ? 'visible' : 'none');
+  }
 }
 
 // Google Earth-style middle-mouse-button drag to orbit (bearing) and tilt (pitch)

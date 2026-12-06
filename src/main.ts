@@ -118,6 +118,7 @@ async function boot(): Promise<void> {
   const btnBuildings = getEl<HTMLButtonElement>('btn-buildings');
   const btnMountains = getEl<HTMLButtonElement>('btn-mountains');
   const btnSignals = getEl<HTMLButtonElement>('btn-signals');
+  const btnTraffic = getEl<HTMLButtonElement>('btn-traffic');
   const btnShare = getEl<HTMLButtonElement>('btn-share');
   const btnInstall = getEl<HTMLButtonElement>('btn-install');
   const btnTogglePanel = getEl<HTMLButtonElement>('btn-toggle-panel');
@@ -228,6 +229,7 @@ async function boot(): Promise<void> {
   let buildings3dEnabled = initial.buildings3d;
   let mountains3dEnabled = initial.mountains3d;
   let signalsEnabled = true;
+  let trafficEnabled = false;
   let delayedOnly = false;
   let simSpeed = 10;
   let liveWeather: LiveWeather | null = null;
@@ -858,6 +860,14 @@ async function boot(): Promise<void> {
     btnSignals.classList.toggle('is-active', signalsEnabled);
     btnSignals.setAttribute('aria-pressed', String(signalsEnabled));
     mapHandle.setSignalsEnabled(signalsEnabled);
+  });
+
+  btnTraffic.addEventListener('click', () => {
+    trafficEnabled = !trafficEnabled;
+    btnTraffic.classList.toggle('is-active', trafficEnabled);
+    btnTraffic.setAttribute('aria-pressed', String(trafficEnabled));
+    mapHandle.setTrafficEnabled(trafficEnabled);
+    showToast(trafficEnabled ? '渋滞情報を表示しました（緑:順調・黄:混雑・赤:渋滞）' : '渋滞情報を非表示にしました');
   });
 
   btnSettings.addEventListener('click', () => {
