@@ -12,7 +12,7 @@ import {
   type ToyamaDataset,
 } from './engine.ts';
 import { resolveLightingPhase } from '../map/lighting.ts';
-import { clampPlainElevation } from '../map/flatPlainDem.ts';
+import { clampPlainElevation, sanitizeElevationGrid } from '../map/flatPlainDem.ts';
 import { classifyWmoCode } from '../render/WeatherOverlay.ts';
 
 const dataset: ToyamaDataset = JSON.parse(
@@ -199,8 +199,21 @@ test('flat-plain DEM clamps Toyama plain to 0m while preserving Tateyama peaks, 
   assert.equal(clampPlainElevation(2), 0);
   assert.equal(clampPlainElevation(10), 0);
   assert.equal(clampPlainElevation(180), 0);
+  // Corrupt Terrarium NoData spike (32,767m) must clamp to 0m
+  assert.equal(clampPlainElevation(32767), 0);
   // Mt. Tateyama peak (3,015m) stays dramatic 3D alpine relief
   assert.ok(clampPlainElevation(3015) > 2700, 'Expected Tateyama peak > 2700m after plain clamp');
+
+  // Ashiarai-gata Lanczos ringing grid: NoData spike + negative trough + positive ringing lobes all flatten to 0m
+  const grid = new Float32Array(11 * 11).fill(2);
+  grid[5 * 11 + 5] = 32767;
+  grid[5 * 11 + 4] = -3232;
+  grid[5 * 11 + 3] = 645;
+  grid[5 * 11 + 7] = 702;
+  const sanitized = sanitizeElevationGrid(grid, 11, 11);
+  for (let i = 0; i < sanitized.length; i++) {
+    assert.equal(sanitized[i], 0, `Expected Ashiarai-gata spike/ringing pixel ${i} to be 0m, got ${sanitized[i]}`);
+  }
 
   // Weather code classification
   assert.equal(classifyWmoCode(73, 0, 0).effect, 'snow');
