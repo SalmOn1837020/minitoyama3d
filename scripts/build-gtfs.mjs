@@ -72,9 +72,8 @@ function polylineLength(coords) {
   return Math.round(total);
 }
 
-// Douglas-Peucker simplification in meters to keep JSON fast while preserving track/road curves
 function simplifyPolyline(coords, toleranceMeters) {
-  if (coords.length <= 2) return coords;
+  if (toleranceMeters <= 0 || coords.length <= 2) return coords;
   let maxDist = 0;
   let maxIdx = 0;
   const [x1, y1] = coords[0];
@@ -167,7 +166,6 @@ function loadGtfsFeed({ dir, feedKey, simplifyTol, includeStations, mapLine, max
   const calRaw = read('calendar.txt');
   const calDatesRaw = fs.existsSync(path.join(dir, 'calendar_dates.txt')) ? read('calendar_dates.txt') : [];
 
-  // Calendars (days array indexed 0=Sun..6=Sat)
   for (const c of calRaw) {
     const key = `${feedKey}:${c.service_id}`;
     calendars[key] = {
@@ -191,7 +189,6 @@ function loadGtfsFeed({ dir, feedKey, simplifyTol, includeStations, mapLine, max
     else if (cd.exception_type === '2') calendars[key].remove.push(cd.date);
   }
 
-  // Stops
   const stopById = {};
   const byName = new Map();
   for (const s of stopsRaw) {
@@ -217,7 +214,6 @@ function loadGtfsFeed({ dir, feedKey, simplifyTol, includeStations, mapLine, max
     }
   }
 
-  // Shapes
   const shapeGroups = new Map();
   for (const r of shapesRaw) {
     if (!shapeGroups.has(r.shape_id)) shapeGroups.set(r.shape_id, []);
@@ -229,11 +225,11 @@ function loadGtfsFeed({ dir, feedKey, simplifyTol, includeStations, mapLine, max
   }
   for (const [rawId, pts] of shapeGroups.entries()) {
     pts.sort((a, b) => a.seq - b.seq);
-    const simplified = roundCoords(simplifyPolyline(pts.map((p) => [p.lng, p.lat]), simplifyTol));
-    shapes[`${feedKey}:${rawId}`] = { coords: simplified, length: polylineLength(simplified) };
+    const rawCoords = pts.map((p) => [p.lng, p.lat]);
+    const finalCoords = roundCoords(simplifyPolyline(rawCoords, simplifyTol));
+    shapes[`${feedKey}:${rawId}`] = { coords: finalCoords, length: polylineLength(finalCoords) };
   }
 
-  // Stop times grouped by trip
   const stByTrip = new Map();
   for (const r of stopTimesRaw) {
     if (!stByTrip.has(r.trip_id)) stByTrip.set(r.trip_id, []);
@@ -282,14 +278,14 @@ function loadGtfsFeed({ dir, feedKey, simplifyTol, includeStations, mapLine, max
       lineTracks[line].push(shape.coords);
     }
   }
-  console.log(`Loaded GTFS [${feedKey}]: ${count} trips, ${shapeGroups.size} shapes`);
+  console.log(`Loaded GTFS [${feedKey}]: ${count} trips, ${shapeGroups.size} shapes (tol=${simplifyTol}m)`);
 }
 
-// 1. Toyama Chitetsu Tram (GTFS + LIVE RT)
+// 1. Toyama Chitetsu Tram (0m tolerance: preserve every exact GTFS curve vertex)
 loadGtfsFeed({
   dir: path.resolve('data/raw/chitetsu_tram'),
   feedKey: 'tram',
-  simplifyTol: 6,
+  simplifyTol: 0,
   includeStations: true,
   maxTrackShapesPerLine: 4,
   mapLine(routeId) {
@@ -301,172 +297,239 @@ loadGtfsFeed({
   },
 });
 
-// 2. Manyosen Tram (GTFS + LIVE RT)
+// 2. Manyosen Tram (0m tolerance: preserve every exact GTFS curve vertex)
 loadGtfsFeed({
   dir: path.resolve('data/raw/manyosen'),
   feedKey: 'manyosen',
-  simplifyTol: 6,
+  simplifyTol: 0,
   includeStations: true,
   maxTrackShapesPerLine: 2,
   mapLine: () => 'manyosen',
 });
 
-// 3. Toyama Chitetsu Bus (GTFS + LIVE RT)
+// 3. Toyama Chitetsu Bus (tight 4m tolerance so bus turns follow intersections cleanly)
 loadGtfsFeed({
   dir: path.resolve('data/raw/chitetsubus'),
   feedKey: 'bus',
-  simplifyTol: 25,
+  simplifyTol: 4,
   includeStations: false,
-  maxTrackShapesPerLine: 40,
+  maxTrackShapesPerLine: 45,
   mapLine: () => 'chitetsu_bus',
 });
 
-// 4. Toyama Major Railways (OSM track geometry + representative published-headway schedules)
-const osm = JSON.parse(fs.readFileSync(path.resolve('data/raw/toyama_rail_osm.json'), 'utf8'));
+// 4. Toyama Major Railways (merge both OSM dumps, route station-to-station via Dijkstra on real OSM rail nodes!)
 const osmNodes = new Map();
-const osmWays = new Map();
+const osmWays = new Map(); // id -> { nodes: number[], tags: object }
 const osmRelations = new Map();
 const osmStationByName = new Map();
 
-for (const el of osm.elements) {
-  if (el.type === 'node') {
-    osmNodes.set(el.id, [el.lon, el.lat]);
-    if (el.tags?.railway === 'station' && el.tags?.name) {
-      const name = el.tags.name;
-      // Prefer stations inside Toyama Prefecture bounds
-      if (el.lat >= 36.45 && el.lat <= 36.99 && el.lon >= 136.82 && el.lon <= 137.68) {
-        if (!osmStationByName.has(name)) osmStationByName.set(name, [el.lon, el.lat]);
+function ingestOsm(filePath) {
+  if (!fs.existsSync(filePath)) return;
+  const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  for (const el of data.elements) {
+    if (el.type === 'node') {
+      osmNodes.set(el.id, [el.lon, el.lat]);
+      if (el.tags?.railway === 'station' && el.tags?.name) {
+        if (el.lat >= 36.42 && el.lat <= 37.02 && el.lon >= 136.75 && el.lon <= 137.70) {
+          if (!osmStationByName.has(el.tags.name)) osmStationByName.set(el.tags.name, [el.lon, el.lat]);
+        }
       }
+    } else if (el.type === 'way') {
+      osmWays.set(el.id, { nodes: el.nodes || [], tags: el.tags || {} });
+    } else if (el.type === 'relation') {
+      osmRelations.set(el.id, el);
     }
-  } else if (el.type === 'way') {
-    osmWays.set(el.id, el.nodes || []);
-  } else if (el.type === 'relation') {
-    osmRelations.set(el.id, el);
   }
 }
 
-// Assemble ordered polyline from an OSM route relation's way members within Toyama bbox
-function extractRelationPolyline(relId, bbox, reverse = false) {
+ingestOsm(path.resolve('data/raw/toyama_rail_osm.json'));
+ingestOsm(path.resolve('data/raw/ainokaze_osm.json'));
+
+// Build an exact OSM rail graph from a set of way IDs and find the shortest track path through ordered stations
+function routeAlongOsmWays(wayIds, stationNames, simplifyTol = 1.5) {
+  const adj = new Map(); // nodeId -> Array<{ to: number, cost: number }>
+  const usedNodes = new Set();
+
+  function addEdge(a, b, cost) {
+    if (!adj.has(a)) adj.set(a, []);
+    if (!adj.has(b)) adj.set(b, []);
+    adj.get(a).push({ to: b, cost });
+    adj.get(b).push({ to: a, cost });
+  }
+
+  for (const wid of wayIds) {
+    const w = osmWays.get(wid);
+    if (!w || w.nodes.length < 2) continue;
+    for (let i = 0; i < w.nodes.length - 1; i++) {
+      const a = w.nodes[i];
+      const b = w.nodes[i + 1];
+      const pa = osmNodes.get(a);
+      const pb = osmNodes.get(b);
+      if (!pa || !pb) continue;
+      usedNodes.add(a);
+      usedNodes.add(b);
+      addEdge(a, b, distMeters(pa[0], pa[1], pb[0], pb[1]));
+    }
+  }
+
+  const nodeList = [...usedNodes];
+  if (nodeList.length < 2) return null;
+
+  // Bridge small gaps (<= 120m) at switches/double-track station boundaries so disconnected way pieces join cleanly
+  const degree1 = nodeList.filter((id) => (adj.get(id)?.length ?? 0) === 1);
+  for (const u of degree1) {
+    const pu = osmNodes.get(u);
+    let bestNode = null;
+    let bestDist = 120;
+    for (const v of nodeList) {
+      if (u === v) continue;
+      const neighbors = adj.get(u);
+      if (neighbors.some((e) => e.to === v)) continue;
+      const pv = osmNodes.get(v);
+      const d = distMeters(pu[0], pu[1], pv[0], pv[1]);
+      if (d < bestDist) {
+        bestDist = d;
+        bestNode = v;
+      }
+    }
+    if (bestNode !== null) {
+      // Slight penalty so true track edges are always preferred over bridge hops
+      addEdge(u, bestNode, bestDist * 1.6 + 15);
+    }
+  }
+
+  function nearestNode(lng, lat) {
+    let best = null;
+    let bestD = Infinity;
+    for (const id of nodeList) {
+      const p = osmNodes.get(id);
+      const d = distMeters(p[0], p[1], lng, lat);
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  function shortestPath(startId, endId) {
+    if (startId === endId) return [startId];
+    const dist = new Map([[startId, 0]]);
+    const prev = new Map();
+    const visited = new Set();
+    // Min-heap priority queue
+    const heap = [[0, startId]];
+
+    while (heap.length > 0) {
+      const [d, u] = heap[0];
+      const last = heap.pop();
+      if (heap.length > 0) {
+        heap[0] = last;
+        let idx = 0;
+        while (true) {
+          const l = idx * 2 + 1;
+          const r = idx * 2 + 2;
+          let s = idx;
+          if (l < heap.length && heap[l][0] < heap[s][0]) s = l;
+          if (r < heap.length && heap[r][0] < heap[s][0]) s = r;
+          if (s === idx) break;
+          [heap[idx], heap[s]] = [heap[s], heap[idx]];
+          idx = s;
+        }
+      }
+      if (visited.has(u)) continue;
+      visited.add(u);
+      if (u === endId) break;
+
+      for (const edge of adj.get(u) || []) {
+        const nd = d + edge.cost;
+        if (nd < (dist.get(edge.to) ?? Infinity)) {
+          dist.set(edge.to, nd);
+          prev.set(edge.to, u);
+          heap.push([nd, edge.to]);
+          let idx = heap.length - 1;
+          while (idx > 0) {
+            const p = (idx - 1) >> 1;
+            if (heap[p][0] <= heap[idx][0]) break;
+            [heap[p], heap[idx]] = [heap[idx], heap[p]];
+            idx = p;
+          }
+        }
+      }
+    }
+
+    if (!prev.has(endId)) return null;
+    const out = [];
+    let cur = endId;
+    while (cur !== undefined) {
+      out.push(cur);
+      if (cur === startId) break;
+      cur = prev.get(cur);
+    }
+    return out.reverse();
+  }
+
+  const anchors = stationNames
+    .map((name) => osmStationByName.get(name))
+    .filter(Boolean)
+    .map(([lng, lat]) => nearestNode(lng, lat))
+    .filter((id) => id !== null);
+
+  if (anchors.length < 2) return null;
+
+  // Single end-to-end shortest path stays on one track on double-track lines (avoids U-turns between parallel tracks at switches)
+  const direct = shortestPath(anchors[0], anchors[anchors.length - 1]);
+  if (direct && direct.length >= 2) {
+    const coords = direct.map((id) => osmNodes.get(id));
+    return roundCoords(simplifyPolyline(coords, simplifyTol));
+  }
+
+  // Fallback: chain consecutive station pairs if the corridor has intermediate gaps
+  const fullNodes = [];
+  for (let i = 0; i < anchors.length - 1; i++) {
+    const seg = shortestPath(anchors[i], anchors[i + 1]);
+    if (!seg) return null;
+    if (fullNodes.length === 0) fullNodes.push(...seg);
+    else fullNodes.push(...seg.slice(1));
+  }
+
+  const coords = fullNodes.map((id) => osmNodes.get(id));
+  return roundCoords(simplifyPolyline(coords, simplifyTol));
+}
+
+function waysFromRelation(relId) {
   const rel = osmRelations.get(relId);
-  if (!rel) return null;
-  const chains = [];
-  for (const m of rel.members || []) {
-    if (m.type !== 'way' || (m.role && m.role !== '' && m.role !== 'forward' && m.role !== 'backward')) continue;
-    const nodeIds = osmWays.get(m.ref);
-    if (!nodeIds || nodeIds.length < 2) continue;
-    const pts = nodeIds
-      .map((id) => osmNodes.get(id))
-      .filter((p) => p && p[0] >= bbox[0] && p[1] >= bbox[1] && p[0] <= bbox[2] && p[1] <= bbox[3]);
-    if (pts.length < 2) continue;
-    chains.push(pts);
-  }
-  if (chains.length === 0) return null;
-
-  // Greedily stitch contiguous way chains
-  const used = new Array(chains.length).fill(false);
-  let best = [];
-  for (let startIdx = 0; startIdx < chains.length; startIdx++) {
-    if (used[startIdx]) continue;
-    used[startIdx] = true;
-    let cur = [...chains[startIdx]];
-    let extended = true;
-    while (extended) {
-      extended = false;
-      const head = cur[0];
-      const tail = cur[cur.length - 1];
-      let bestMatch = -1;
-      let bestMode = '';
-      let bestDist = 350; // max 350m gap at switches/stations
-      for (let i = 0; i < chains.length; i++) {
-        if (used[i]) continue;
-        const c = chains[i];
-        const cHead = c[0];
-        const cTail = c[c.length - 1];
-        const dTailHead = distMeters(tail[0], tail[1], cHead[0], cHead[1]);
-        const dTailTail = distMeters(tail[0], tail[1], cTail[0], cTail[1]);
-        const dHeadTail = distMeters(head[0], head[1], cTail[0], cTail[1]);
-        const dHeadHead = distMeters(head[0], head[1], cHead[0], cHead[1]);
-        if (dTailHead < bestDist) { bestDist = dTailHead; bestMatch = i; bestMode = 'append'; }
-        if (dTailTail < bestDist) { bestDist = dTailTail; bestMatch = i; bestMode = 'appendRev'; }
-        if (dHeadTail < bestDist) { bestDist = dHeadTail; bestMatch = i; bestMode = 'prepend'; }
-        if (dHeadHead < bestDist) { bestDist = dHeadHead; bestMatch = i; bestMode = 'prependRev'; }
-      }
-      if (bestMatch >= 0) {
-        used[bestMatch] = true;
-        const seg = chains[bestMatch];
-        if (bestMode === 'append') cur.push(...seg.slice(1));
-        else if (bestMode === 'appendRev') cur.push(...[...seg].reverse().slice(1));
-        else if (bestMode === 'prepend') cur = [...seg.slice(0, -1), ...cur];
-        else cur = [...[...seg].reverse().slice(0, -1), ...cur];
-        extended = true;
-      }
-    }
-    if (cur.length > best.length) best = cur;
-  }
-  const simplified = roundCoords(simplifyPolyline(best, 18));
-  return reverse ? [...simplified].reverse() : simplified;
+  if (!rel) return [];
+  return (rel.members || [])
+    .filter((m) => m.type === 'way' && (!m.role || m.role === 'forward' || m.role === 'backward'))
+    .map((m) => m.ref);
 }
 
-// Clip a polyline between first and last named stations (orienting start -> end)
-function orientAndClipToStations(coords, stationList) {
-  const firstPt = osmStationByName.get(stationList[0]);
-  const lastPt = osmStationByName.get(stationList[stationList.length - 1]);
-  if (!firstPt || !lastPt || !coords || coords.length < 2) return null;
-
-  const dStartFirst = distMeters(coords[0][0], coords[0][1], firstPt[0], firstPt[1]);
-  const dEndFirst = distMeters(coords[coords.length - 1][0], coords[coords.length - 1][1], firstPt[0], firstPt[1]);
-  const oriented = dEndFirst < dStartFirst ? [...coords].reverse() : [...coords];
-
-  // Find closest vertex indices to first and last stations
-  let iStart = 0;
-  let iEnd = oriented.length - 1;
-  let bestS = Infinity;
-  let bestE = Infinity;
-  for (let i = 0; i < oriented.length; i++) {
-    const ds = distMeters(oriented[i][0], oriented[i][1], firstPt[0], firstPt[1]);
-    const de = distMeters(oriented[i][0], oriented[i][1], lastPt[0], lastPt[1]);
-    if (ds < bestS) { bestS = ds; iStart = i; }
-    if (de < bestE) { bestE = de; iEnd = i; }
+function waysByName(nameMatch) {
+  const out = [];
+  for (const [id, w] of osmWays.entries()) {
+    if (w.tags?.name && nameMatch(w.tags.name)) out.push(id);
   }
-  if (iStart > iEnd) return oriented.slice(iEnd, iStart + 1).reverse();
-  return oriented.slice(iStart, iEnd + 1);
+  return out;
 }
 
 calendars['rail:daily'] = { days: [1, 1, 1, 1, 1, 1, 1], add: [], remove: [] };
 
-// Helper: generate bidirectional schedule trips on a rail corridor
 function addRailCorridor({
   idPrefix,
   line,
-  relId,
-  stationDefs, // [name, offsetMinutesFromStart]
-  departuresFwd, // [startHour, endHour, headwayMin, offsetMin]
+  wayIds,
+  stationDefs,
+  departuresFwd,
   departuresRev,
   headsignFwd,
   headsignRev,
   dwellSec = 30,
-  bbox = [136.82, 36.42, 137.68, 36.99],
 }) {
   const names = stationDefs.map((s) => s[0]);
-  const fallbackCoords = names
-    .map((n) => osmStationByName.get(n))
-    .filter(Boolean)
-    .map(([lng, lat]) => [Number(lng.toFixed(5)), Number(lat.toFixed(5))]);
-
-  let fwdCoords = null;
-  if (relId) {
-    const rawPoly = extractRelationPolyline(relId, bbox);
-    if (rawPoly && rawPoly.length >= 4) {
-      fwdCoords = orientAndClipToStations(rawPoly, names);
-    }
-  }
-  // shortcut: Ainokaze uses ordered OSM station chain when Overpass ways query is rate-limited; upgrade when exact OSM ways are fetched
+  const fwdCoords = routeAlongOsmWays(wayIds, names, 1.5);
   if (!fwdCoords || fwdCoords.length < 2) {
-    fwdCoords = fallbackCoords;
-  }
-  if (fwdCoords.length < 2) {
-    console.warn(`Skipping ${idPrefix}: insufficient coordinates`);
-    return;
+    throw new Error(`Failed to route OSM track geometry for ${idPrefix}`);
   }
 
   for (const [name] of stationDefs) {
@@ -481,7 +544,6 @@ function addRailCorridor({
   shapes[revShapeId] = { coords: revCoords, length: polylineLength(revCoords) };
   lineTracks[line].push(fwdCoords);
 
-  // Project stations onto fwd and rev shapes
   let minF = 0;
   const fwdAlongs = stationDefs.map(([name, min]) => {
     const pt = osmStationByName.get(name);
@@ -533,7 +595,7 @@ function addRailCorridor({
 addRailCorridor({
   idPrefix: 'shinkansen',
   line: 'shinkansen',
-  relId: 17348677,
+  wayIds: [...new Set([...waysFromRelation(17348677), ...waysByName((n) => n.includes('北陸新幹線'))])],
   stationDefs: [
     ['黒部宇奈月温泉', 0],
     ['富山', 12],
@@ -546,11 +608,11 @@ addRailCorridor({
   dwellSec: 60,
 });
 
-// あいの風とやま鉄道（泊 ⇄ 魚津 ⇄ 富山 ⇄ 高岡 ⇄ 石動）
+// あいの風とやま鉄道（泊 ⇄ 魚津 ⇄ 富山 ⇄ 高岡 ⇄ 石動 — exact OSM tracks!)
 addRailCorridor({
   idPrefix: 'ainokaze',
   line: 'ainokaze',
-  relId: null,
+  wayIds: waysByName((n) => n.includes('あいの風')),
   stationDefs: [
     ['泊', 0],
     ['入善', 6],
@@ -584,7 +646,7 @@ addRailCorridor({
 addRailCorridor({
   idPrefix: 'jr_takayama',
   line: 'jr_takayama',
-  relId: 1952692,
+  wayIds: [...new Set([...waysFromRelation(1952692), ...waysByName((n) => n.includes('高山本線'))])],
   stationDefs: [
     ['富山', 0],
     ['西富山', 5],
@@ -608,7 +670,7 @@ addRailCorridor({
 addRailCorridor({
   idPrefix: 'jr_himi',
   line: 'jr_himi',
-  relId: 19228581,
+  wayIds: waysFromRelation(19228581),
   stationDefs: [
     ['高岡', 0],
     ['越中中川', 4],
@@ -630,7 +692,7 @@ addRailCorridor({
 addRailCorridor({
   idPrefix: 'jr_johana',
   line: 'jr_johana',
-  relId: 1871689,
+  wayIds: [...new Set([...waysFromRelation(1871689), ...waysByName((n) => n.includes('城端線'))])],
   stationDefs: [
     ['高岡', 0],
     ['新高岡', 4],
@@ -658,7 +720,7 @@ addRailCorridor({
 addRailCorridor({
   idPrefix: 'chitetsu_main',
   line: 'chitetsu_rail',
-  relId: 1871696,
+  wayIds: [...new Set([...waysFromRelation(1871696), ...waysByName((n) => n.includes('富山地方鉄道本線'))])],
   stationDefs: [
     ['電鉄富山', 0],
     ['稲荷町', 3],
@@ -687,7 +749,7 @@ addRailCorridor({
 addRailCorridor({
   idPrefix: 'chitetsu_tateyama',
   line: 'chitetsu_rail',
-  relId: 11911641,
+  wayIds: waysFromRelation(11911641),
   stationDefs: [
     ['電鉄富山', 0],
     ['稲荷町', 3],
@@ -710,7 +772,7 @@ addRailCorridor({
 addRailCorridor({
   idPrefix: 'chitetsu_fujikoshi',
   line: 'chitetsu_rail',
-  relId: 11915062,
+  wayIds: waysFromRelation(11915062),
   stationDefs: [
     ['電鉄富山', 0],
     ['稲荷町', 3],

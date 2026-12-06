@@ -3,7 +3,8 @@ import path from 'node:path';
 
 const OVERPASS_URLS = [
   'https://overpass-api.de/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
+  'https://lz4.overpass-api.de/api/interpreter',
+  'https://z.overpass-api.de/api/interpreter',
 ];
 const OUT_RAIL = path.resolve('data/raw/toyama_rail_osm.json');
 const OUT_AINO = path.resolve('data/raw/ainokaze_osm.json');
@@ -12,24 +13,27 @@ async function runQuery(query, outFile, label) {
   console.log(`Fetching ${label}...`);
   let json = null;
   for (const url of OVERPASS_URLS) {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'User-Agent': 'MiniToyama3D/0.2 (https://github.com/SalmOn1837020/minitoyama3d)',
-      },
-      body: 'data=' + encodeURIComponent(query),
-    });
-    if (!res.ok) {
-      console.log(`  ${url} -> HTTP ${res.status}`);
-      continue;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'MiniToyama3D/0.3 (https://github.com/SalmOn1837020/minitoyama3d)',
+        },
+        body: 'data=' + encodeURIComponent(query),
+      });
+      if (!res.ok) {
+        console.log(`  ${url} -> HTTP ${res.status}`);
+        continue;
+      }
+      const text = await res.text();
+      if (text.trim().startsWith('{')) {
+        json = JSON.parse(text);
+        break;
+      }
+    } catch (err) {
+      console.log(`  ${url} -> ${err instanceof Error ? err.message : String(err)}`);
     }
-    const text = await res.text();
-    if (text.trim().startsWith('{')) {
-      json = JSON.parse(text);
-      break;
-    }
-    console.log(`  ${url} -> non-JSON (${text.slice(0, 80)})`);
   }
   if (!json) throw new Error(`Overpass failed for ${label}`);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
@@ -45,8 +49,9 @@ if (!fs.existsSync(OUT_RAIL)) {
   );
 }
 
+// Indexed railway=rail main-line query (no regex) covers Ainokaze Toyama Railway across the whole prefecture
 await runQuery(
-  `[out:json][timeout:30];way["railway"="rail"]["name"="あいの風とやま鉄道線"](36.55,136.75,37.02,137.70);out body;>;out skel qt;`,
+  `[out:json][timeout:45];way["railway"="rail"]["usage"="main"](36.58,136.75,37.02,137.70);out body;>;out skel qt;`,
   OUT_AINO,
-  'Ainokaze Toyama Railway',
+  'Toyama main railway tracks (Ainokaze)',
 );

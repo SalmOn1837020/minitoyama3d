@@ -107,3 +107,22 @@ test('multi-feed GTFS-RT snaps Manyosen live vehicle onto track and deduplicates
   assert.equal(matching[0].delaySec, 180);
   assert.equal(matching[0].vehicleType, 'tram');
 });
+
+test('all major Toyama railway tracks have high-density OSM curve vertices without U-turn bloat', () => {
+  const expected: Array<[string, number, number, number]> = [
+    ['rail:shinkansen_fwd', 120, 48_000, 58_000],
+    ['rail:ainokaze_fwd', 300, 85_000, 105_000],
+    ['rail:jr_takayama_fwd', 150, 34_000, 40_000],
+    ['rail:jr_himi_fwd', 90, 15_000, 19_000],
+    ['rail:jr_johana_fwd', 120, 27_000, 33_000],
+    ['rail:chitetsu_main_fwd', 250, 50_000, 58_000],
+    ['rail:chitetsu_tateyama_fwd', 200, 31_000, 38_000],
+    ['rail:chitetsu_fujikoshi_fwd', 90, 15_000, 20_000],
+  ];
+  for (const [shapeId, minPts, minLen, maxLen] of expected) {
+    const s = dataset.shapes[shapeId];
+    assert.ok(s, `Missing shape ${shapeId}`);
+    assert.ok(s.coords.length >= minPts, `${shapeId} has only ${s.coords.length} pts (expected >= ${minPts})`);
+    assert.ok(s.length >= minLen && s.length <= maxLen, `${shapeId} length ${s.length}m out of [${minLen}, ${maxLen}]`);
+  }
+});
