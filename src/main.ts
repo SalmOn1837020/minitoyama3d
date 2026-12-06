@@ -17,6 +17,7 @@ import { attachBottomSheetGestures, type SheetState } from './ui/bottomSheet';
 import { toggleLineVisibility } from './ui/lineFilter';
 import { buildShareUrl, parseShareState } from './ui/shareState';
 import type { RtSnapshot } from './transit/decodeGtfsRt';
+import { LiveTracker } from './transit/liveTracker';
 import {
   buildShapeIndex,
   computeActiveVehicles,
@@ -329,6 +330,7 @@ async function boot(): Promise<void> {
   }
 
   const vehicleLayer = new TramLayer();
+  const liveTracker = new LiveTracker();
 
   function openPanelForContext(): void {
     if (isMobile()) {
@@ -467,6 +469,7 @@ async function boot(): Promise<void> {
   function setLiveMode(nextLive: boolean): void {
     liveMode = nextLive;
     if (!liveMode) {
+      liveTracker.clear();
       if (simSpeed === 0) simSpeed = 10;
       simSliderEl.value = String(Math.floor(getJstParts(simEpochMs).secOfDay));
       updateSpeedButtons();
@@ -755,6 +758,11 @@ async function boot(): Promise<void> {
       const res = await fetch('/api/gtfs-rt');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const snap = (await res.json()) as RtSnapshot;
+      // Ignore out-of-order cached snapshots older than the feed we already hold
+      if (rtSnapshot && snap.feedTimestamp > 0 && rtSnapshot.feedTimestamp > 0 && snap.feedTimestamp < rtSnapshot.feedTimestamp) {
+        if (manual) showToast('最新データを表示中です');
+        return;
+      }
       rtSnapshot = snap;
       rtError = null;
       const feedSec = snap.feedTimestamp > 0 ? snap.feedTimestamp * 1000 : snap.fetchedAt;
@@ -1061,7 +1069,9 @@ async function boot(): Promise<void> {
       rt: rtSnapshot,
       liveMode,
       visibleLines,
+      liveTracker: liveMode ? liveTracker : undefined,
     });
+    if (liveMode) liveTracker.prune(epochMs);
 
     displayedVehicles = delayedOnly
       ? allActiveVehicles.filter((v) => v.delaySec >= DELAY_THRESHOLD_SEC)

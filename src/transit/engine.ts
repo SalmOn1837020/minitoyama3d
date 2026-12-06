@@ -1,4 +1,5 @@
 import type { RtFeedKey, RtSnapshot, RtTripUpdate, RtVehicle } from './decodeGtfsRt.ts';
+import type { LiveTracker } from './liveTracker.ts';
 
 export type VehicleType = 'flight' | 'shinkansen' | 'rail' | 'tram' | 'bus';
 
@@ -404,10 +405,11 @@ export interface ComputeParams {
   rt: RtSnapshot | null;
   liveMode: boolean;
   visibleLines: Set<string>;
+  liveTracker?: LiveTracker;
 }
 
 export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
-  const { dataset, shapeIndex, tripById, lineByCode, epochMs, rt, liveMode, visibleLines } = params;
+  const { dataset, shapeIndex, tripById, lineByCode, epochMs, rt, liveMode, visibleLines, liveTracker } = params;
   const { ymd, dayOfWeek, secOfDay } = getJstParts(epochMs);
 
   const activeServices = new Set<string>();
@@ -471,17 +473,29 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
     const useSnapped = snapped.distanceMeters < 180;
     const anchorEpochMs = v.timestamp > 0 ? v.timestamp * 1000 : (rt?.fetchedAt ?? epochMs);
     const projected = useSnapped
-      ? projectLiveAlong(
-          trip,
-          lineMeta.vehicleType,
-          snapped.along,
-          anchorEpochMs,
-          epochMs,
-          v.status,
-          v.speed,
-          seqIdx,
-          stopTimeByIdx,
-        )
+      ? liveTracker
+        ? liveTracker.update({
+            key: tripId,
+            trip,
+            vehicleType: lineMeta.vehicleType,
+            snappedAlong: snapped.along,
+            gpsTimeMs: anchorEpochMs,
+            nowMs: epochMs,
+            status: v.status,
+            liveSpeedMps: v.speed,
+            seqIdx,
+          })
+        : projectLiveAlong(
+            trip,
+            lineMeta.vehicleType,
+            snapped.along,
+            anchorEpochMs,
+            epochMs,
+            v.status,
+            v.speed,
+            seqIdx,
+            stopTimeByIdx,
+          )
       : { along: snapped.along, stopped: v.status === 1 };
     const projectedPt = useSnapped ? pointAlongShape(shape.coords, cum, projected.along) : null;
 
