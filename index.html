@@ -2,12 +2,20 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Mini Toyama 3D: 富山県 鉄道・路面電車・バス リアルタイム3Dマップ</title>
     <meta
       name="description"
       content="北陸新幹線・あいの風とやま鉄道・JR各線・富山地鉄・万葉線・路線バスを3D表示する富山県公共交通マップ。"
     />
+    <meta name="theme-color" content="#161a26" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Mini Toyama 3D" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -24,18 +32,13 @@
           <span class="brand-sub">富山県 鉄道・路面電車・バス</span>
         </div>
 
-        <div class="topbar-clock" aria-live="polite">
-          <span id="clock-time" class="figure clock-value">--:--:--</span>
-          <span id="clock-service" class="clock-service">JST</span>
-        </div>
-
-        <nav class="topbar-controls" aria-label="表示と時刻の切り替え">
+        <nav class="topbar-controls" aria-label="時刻モードとエリア移動">
           <div class="seg-group" role="group" aria-label="時刻モード">
-            <button type="button" id="btn-live" class="seg-btn is-active" aria-pressed="true">
+            <button type="button" data-mode="live" class="seg-btn is-active" aria-pressed="true">
               リアルタイム
             </button>
-            <button type="button" id="btn-rush" class="seg-btn" aria-pressed="false">
-              朝ラッシュ 08:00
+            <button type="button" data-mode="rush" class="seg-btn" aria-pressed="false">
+              時刻再生
             </button>
           </div>
 
@@ -50,48 +53,39 @@
               富山駅
             </button>
             <button type="button" data-view="takaoka" class="seg-btn" aria-pressed="false">
-              高岡・万葉線
+              高岡
             </button>
           </div>
+        </nav>
 
-          <div class="seg-group" role="group" aria-label="照明と時間帯表現">
-            <button type="button" data-light="auto" class="seg-btn is-active" aria-pressed="true">
-              自動
-            </button>
-            <button type="button" data-light="day" class="seg-btn" aria-pressed="false">
-              昼
-            </button>
-            <button type="button" data-light="sunset" class="seg-btn" aria-pressed="false">
-              夕
-            </button>
-            <button type="button" data-light="night" class="seg-btn" aria-pressed="false">
-              夜
-            </button>
+        <div class="topbar-meta">
+          <div class="topbar-clock" aria-live="polite">
+            <span id="clock-time" class="figure clock-value">--:--:--</span>
+            <span id="clock-service" class="clock-service">JST</span>
           </div>
-
-          <button type="button" id="btn-buildings" class="action-btn is-active" aria-pressed="true">
-            3D建物
-          </button>
-          <button type="button" id="btn-mountains" class="action-btn is-active" aria-pressed="true">
-            立山3D
-          </button>
-          <button type="button" id="btn-share" class="action-btn" aria-label="現在の視点URLをコピー">
-            URL共有
+          <button
+            type="button"
+            id="btn-settings"
+            class="action-btn"
+            aria-expanded="false"
+            aria-controls="settings-popover"
+          >
+            表示設定
           </button>
           <button
             type="button"
             id="btn-toggle-panel"
-            class="action-btn is-active"
+            class="action-btn is-active topbar-panel-btn"
             aria-expanded="true"
             aria-controls="ops-panel"
           >
             パネル
           </button>
-        </nav>
+        </div>
       </header>
 
-      <main class="stage" aria-label="3D市内電車マップ">
-        <div id="map" class="map-canvas" role="application" aria-label="富山市3D地図と路面電車位置"></div>
+      <main class="stage" aria-label="3D公共交通マップ">
+        <div id="map" class="map-canvas" role="application" aria-label="富山県3D地図と公共交通位置"></div>
         <canvas id="weather-canvas" class="weather-canvas" aria-hidden="true"></canvas>
 
         <noscript>
@@ -100,177 +94,301 @@
           </div>
         </noscript>
 
-        <aside id="ops-panel" class="ops-panel" aria-label="運行状況パネル">
-          <div class="plate ops-summary">
-            <div class="summary-row">
-              <div class="summary-stat">
-                <span id="active-count" class="figure summary-figure">--</span>
-                <span class="summary-label">運行中</span>
-              </div>
-              <div class="summary-stat">
-                <span id="live-count" class="figure summary-figure">--</span>
-                <span class="summary-label">GPS受信</span>
-              </div>
-              <div class="summary-stat">
-                <span id="delayed-count" class="figure summary-figure">--</span>
-                <span class="summary-label">遅延3分+</span>
-              </div>
-            </div>
-            <div class="summary-status">
-              <span id="feed-status" class="status-text">データを読み込んでいます</span>
-              <button type="button" id="btn-refresh" class="plate-btn">更新</button>
+        <div id="map-hint" class="map-hint" hidden role="note">
+          <span>車両や駅をタップすると詳細・発車案内を表示します</span>
+          <button type="button" id="btn-dismiss-hint" class="hint-close" aria-label="ヒントを閉じる">
+            OK
+          </button>
+        </div>
+
+        <div id="follow-bar" class="follow-bar" hidden aria-live="polite">
+          <div class="follow-info">
+            <span id="follow-swatch" class="line-swatch"></span>
+            <span id="follow-label" class="follow-label">追尾中</span>
+          </div>
+          <div class="follow-actions">
+            <button type="button" id="btn-follow-switch" class="plate-btn">車窓へ</button>
+            <button type="button" id="btn-follow-stop" class="plate-btn follow-stop-btn">解除</button>
+          </div>
+        </div>
+
+        <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+
+        <aside id="ops-panel" class="ops-panel" data-sheet="peek" aria-label="運行状況と操作パネル">
+          <div
+            id="sheet-handle"
+            class="sheet-handle"
+            role="button"
+            tabindex="0"
+            aria-label="運行パネルを開閉"
+            aria-expanded="false"
+          >
+            <span class="sheet-grip" aria-hidden="true"></span>
+            <div class="sheet-handle-row">
+              <span id="sheet-summary" class="sheet-summary">運行 --台 · GPS --</span>
+              <span id="sheet-toggle-label" class="sheet-toggle-label">メニューを開く ▲</span>
             </div>
           </div>
 
-          <section class="panel-section search-section" aria-label="駅と路線のクイック検索">
-            <label for="station-search" class="visually-hidden">駅・電停・路線を検索</label>
-            <input
-              id="station-search"
-              class="search-input"
-              type="search"
-              placeholder="駅・電停・路線を検索（例: 雨晴・富山駅）"
-              autocomplete="off"
-            />
-            <div id="search-results" class="search-results" hidden role="listbox" aria-label="検索候補"></div>
-            <div class="weather-row" aria-label="富山の天気と天候エフェクト">
-              <span id="weather-info" class="weather-info">富山 --°C</span>
-              <div class="weather-group" role="group" aria-label="天候表示切替">
-                <button type="button" data-weather="auto" class="weather-btn is-active" aria-pressed="true">自動</button>
-                <button type="button" data-weather="clear" class="weather-btn" aria-pressed="false">晴</button>
-                <button type="button" data-weather="rain" class="weather-btn" aria-pressed="false">雨</button>
-                <button type="button" data-weather="snow" class="weather-btn" aria-pressed="false">雪</button>
-              </div>
-            </div>
-          </section>
-
-          <section id="time-scrubber" class="panel-section" hidden aria-label="時刻シミュレーション">
-            <div class="section-head">
-              <label for="sim-slider" class="section-title">時刻表シミュレーション</label>
-              <span id="sim-speed" class="num section-meta">10倍速</span>
-            </div>
-            <input
-              id="sim-slider"
-              class="range-input"
-              type="range"
-              min="19800"
-              max="84600"
-              step="60"
-              value="28800"
-            />
-            <div class="range-marks num">
-              <span>05:30</span>
-              <span>12:00</span>
-              <span>18:00</span>
-              <span>23:30</span>
-            </div>
-            <div class="speed-group" role="group" aria-label="再生速度">
-              <button type="button" data-speed="0" class="speed-btn" aria-pressed="false">停止</button>
-              <button type="button" data-speed="1" class="speed-btn" aria-pressed="false">1x</button>
-              <button type="button" data-speed="10" class="speed-btn is-active" aria-pressed="true">10x</button>
-              <button type="button" data-speed="60" class="speed-btn" aria-pressed="false">60x</button>
-              <button type="button" data-speed="300" class="speed-btn" aria-pressed="false">300x</button>
-            </div>
-          </section>
-
-          <section class="panel-section" aria-label="系統フィルター">
-            <div class="section-head">
-              <h2 class="section-title">路線系統</h2>
-              <div class="head-actions">
-                <button type="button" id="btn-delayed-only" class="mini-toggle" aria-pressed="false">
-                  遅延のみ
+          <section class="panel-section sheet-quick" aria-label="駅・路線検索とモード切替">
+            <div class="quick-row">
+              <div class="search-field">
+                <label for="station-search" class="visually-hidden">駅・電停・路線を検索</label>
+                <input
+                  id="station-search"
+                  class="search-input"
+                  type="search"
+                  placeholder="駅・電停・路線を検索"
+                  autocomplete="off"
+                />
+                <button type="button" id="btn-clear-search" class="search-clear" hidden aria-label="検索をクリア">
+                  ×
                 </button>
-                <button type="button" id="btn-all-lines" class="link-btn">すべて表示</button>
               </div>
+              <button
+                type="button"
+                id="btn-mobile-mode"
+                class="mobile-mode-btn"
+                aria-label="リアルタイムと時刻再生を切り替え"
+              >
+                LIVE
+              </button>
             </div>
-            <div id="line-list" class="line-list" role="list">
-              <div class="skeleton-row" aria-hidden="true"></div>
-              <div class="skeleton-row" aria-hidden="true"></div>
-              <div class="skeleton-row" aria-hidden="true"></div>
-            </div>
+            <div id="search-results" class="search-results" hidden role="listbox" aria-label="検索候補"></div>
           </section>
 
-          <section id="state-banner" class="state-banner" hidden aria-live="polite"></section>
+          <div id="sheet-body" class="sheet-body">
+            <section id="state-banner" class="state-banner" hidden aria-live="polite"></section>
 
-          <section id="station-board" class="station-board" hidden aria-label="駅・電停の発車案内">
-            <div class="detail-head">
-              <div class="detail-line">
-                <h2 id="station-title" class="detail-title"></h2>
-                <span id="station-kind" class="kind-tag">駅</span>
+            <section id="tram-detail" class="tram-detail" hidden aria-label="選択中の車両詳細">
+              <div class="detail-head">
+                <div class="detail-line">
+                  <span id="detail-swatch" class="line-swatch"></span>
+                  <h2 id="detail-title" class="detail-title"></h2>
+                </div>
+                <button type="button" id="btn-close-detail" class="icon-btn" aria-label="詳細を閉じる">
+                  閉じる
+                </button>
               </div>
-              <button type="button" id="btn-close-station" class="icon-btn" aria-label="発車案内を閉じる">
-                閉じる
-              </button>
-            </div>
-            <div id="station-empty" class="board-empty" hidden>
-              今後90分以内に発車する便はありません。
-            </div>
-            <table id="station-table" class="stops-table board-table" aria-label="発車予定一覧">
-              <thead>
-                <tr>
-                  <th>行先</th>
-                  <th>発車</th>
-                </tr>
-              </thead>
-              <tbody id="station-tbody"></tbody>
-            </table>
-          </section>
+              <dl class="detail-grid">
+                <div class="detail-item">
+                  <dt>行先</dt>
+                  <dd id="detail-headsign"></dd>
+                </div>
+                <div class="detail-item">
+                  <dt>区間</dt>
+                  <dd id="detail-stops"></dd>
+                </div>
+                <div class="detail-item">
+                  <dt>状態</dt>
+                  <dd id="detail-delay"></dd>
+                </div>
+                <div class="detail-item">
+                  <dt>データ</dt>
+                  <dd id="detail-source"></dd>
+                </div>
+              </dl>
+              <table id="detail-upcoming" class="stops-table" hidden aria-label="次の停車駅">
+                <thead>
+                  <tr>
+                    <th>次の停車駅</th>
+                    <th>予定時刻</th>
+                  </tr>
+                </thead>
+                <tbody id="detail-upcoming-body"></tbody>
+              </table>
+              <div class="detail-actions">
+                <button type="button" id="btn-follow" class="primary-btn" aria-pressed="false">
+                  俯瞰追尾
+                </button>
+                <button type="button" id="btn-chase" class="secondary-btn" aria-pressed="false">
+                  車窓ビュー
+                </button>
+              </div>
+            </section>
 
-          <section id="tram-detail" class="tram-detail" hidden aria-label="選択中の車両詳細">
-            <div class="detail-head">
-              <div class="detail-line">
-                <span id="detail-swatch" class="line-swatch"></span>
-                <h2 id="detail-title" class="detail-title"></h2>
+            <section id="station-board" class="station-board" hidden aria-label="駅・電停の発車案内">
+              <div class="detail-head">
+                <div class="detail-line">
+                  <h2 id="station-title" class="detail-title"></h2>
+                  <span id="station-kind" class="kind-tag">駅</span>
+                </div>
+                <button type="button" id="btn-close-station" class="icon-btn" aria-label="発車案内を閉じる">
+                  閉じる
+                </button>
               </div>
-              <button type="button" id="btn-close-detail" class="icon-btn" aria-label="詳細を閉じる">
-                閉じる
-              </button>
+              <p class="board-hint">運行中の便をタップすると車両へ移動します</p>
+              <div id="station-empty" class="board-empty" hidden>
+                今後90分以内に発車する便はありません。
+              </div>
+              <table id="station-table" class="stops-table board-table" aria-label="発車予定一覧">
+                <thead>
+                  <tr>
+                    <th>行先</th>
+                    <th>発車</th>
+                  </tr>
+                </thead>
+                <tbody id="station-tbody"></tbody>
+              </table>
+            </section>
+
+            <section id="time-scrubber" class="panel-section" hidden aria-label="時刻シミュレーション">
+              <div class="section-head">
+                <label for="sim-slider" class="section-title">時刻再生</label>
+                <span id="sim-speed" class="num section-meta">10倍速</span>
+              </div>
+              <div class="choice-grid choice-grid-3 sim-presets" role="group" aria-label="時間帯ジャンプ">
+                <button type="button" data-sim-sec="28800" class="choice-btn">朝 08:00</button>
+                <button type="button" data-sim-sec="43200" class="choice-btn">昼 12:00</button>
+                <button type="button" data-sim-sec="64800" class="choice-btn">夕 18:00</button>
+              </div>
+              <input
+                id="sim-slider"
+                class="range-input"
+                type="range"
+                min="19800"
+                max="84600"
+                step="60"
+                value="28800"
+              />
+              <div class="range-marks num">
+                <span>05:30</span>
+                <span>12:00</span>
+                <span>18:00</span>
+                <span>23:30</span>
+              </div>
+              <div class="speed-group" role="group" aria-label="再生速度">
+                <button type="button" data-speed="0" class="speed-btn" aria-pressed="false">停止</button>
+                <button type="button" data-speed="1" class="speed-btn" aria-pressed="false">1x</button>
+                <button type="button" data-speed="10" class="speed-btn is-active" aria-pressed="true">10x</button>
+                <button type="button" data-speed="60" class="speed-btn" aria-pressed="false">60x</button>
+                <button type="button" data-speed="300" class="speed-btn" aria-pressed="false">300x</button>
+              </div>
+            </section>
+
+            <section class="panel-section mobile-views" aria-label="エリア移動">
+              <div class="section-head">
+                <h2 class="section-title">エリアへ移動</h2>
+                <div class="mode-mini-group" role="group" aria-label="時刻モード切替">
+                  <button type="button" data-mode="live" class="mini-mode-btn is-active" aria-pressed="true">LIVE</button>
+                  <button type="button" data-mode="rush" class="mini-mode-btn" aria-pressed="false">時刻再生</button>
+                </div>
+              </div>
+              <div class="choice-grid choice-grid-4" role="group" aria-label="カメラ視点">
+                <button type="button" data-view="prefecture" class="choice-btn" aria-pressed="false">富山全域</button>
+                <button type="button" data-view="city" class="choice-btn is-active" aria-pressed="true">富山市街</button>
+                <button type="button" data-view="station" class="choice-btn" aria-pressed="false">富山駅</button>
+                <button type="button" data-view="takaoka" class="choice-btn" aria-pressed="false">高岡</button>
+              </div>
+            </section>
+
+            <div class="plate ops-summary">
+              <div class="summary-row">
+                <div class="summary-stat">
+                  <span id="active-count" class="figure summary-figure">--</span>
+                  <span class="summary-label">運行中</span>
+                </div>
+                <div class="summary-stat">
+                  <span id="live-count" class="figure summary-figure">--</span>
+                  <span class="summary-label">GPS受信</span>
+                </div>
+                <div class="summary-stat">
+                  <span id="delayed-count" class="figure summary-figure">--</span>
+                  <span class="summary-label">遅延3分+</span>
+                </div>
+              </div>
+              <div class="summary-status">
+                <span id="feed-status" class="status-text">データを読み込んでいます</span>
+                <button type="button" id="btn-refresh" class="plate-btn">更新</button>
+              </div>
             </div>
-            <dl class="detail-grid">
-              <div class="detail-item">
-                <dt>行先</dt>
-                <dd id="detail-headsign"></dd>
+
+            <section class="panel-section" aria-label="路線フィルター">
+              <div class="section-head">
+                <h2 class="section-title">路線表示</h2>
+                <div class="head-actions">
+                  <button type="button" id="btn-delayed-only" class="mini-toggle" aria-pressed="false">
+                    遅延のみ
+                  </button>
+                  <button type="button" id="btn-all-lines" class="link-btn">すべて表示</button>
+                </div>
               </div>
-              <div class="detail-item">
-                <dt>区間</dt>
-                <dd id="detail-stops"></dd>
+              <div id="line-list" class="line-list" role="list">
+                <div class="skeleton-row" aria-hidden="true"></div>
+                <div class="skeleton-row" aria-hidden="true"></div>
+                <div class="skeleton-row" aria-hidden="true"></div>
               </div>
-              <div class="detail-item">
-                <dt>状態</dt>
-                <dd id="detail-delay"></dd>
-              </div>
-              <div class="detail-item">
-                <dt>データ種別</dt>
-                <dd id="detail-source"></dd>
-              </div>
-            </dl>
-            <table id="detail-upcoming" class="stops-table" hidden aria-label="次の停車駅">
-              <thead>
-                <tr>
-                  <th>次の停車駅</th>
-                  <th>予定時刻</th>
-                </tr>
-              </thead>
-              <tbody id="detail-upcoming-body"></tbody>
-            </table>
-            <div class="detail-actions">
-              <button type="button" id="btn-follow" class="primary-btn" aria-pressed="false">
-                俯瞰追尾
-              </button>
-              <button type="button" id="btn-chase" class="secondary-btn" aria-pressed="false">
-                車窓ビュー
-              </button>
-            </div>
-          </section>
+            </section>
+          </div>
         </aside>
       </main>
+
       <footer class="map-credits" aria-label="データ出典">
-        <span>交通　富山地鉄・万葉線・加越能・富山市 GTFS (CC0)</span>
-        <span>地図・建物・標高　Mapbox</span>
-        <span>軌道・バス経路補正　© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
-        <span>黒部駅前の乗り場　<a href="https://www.city.kurobe.toyama.jp/category/page.aspx?servno=10951">黒部市 GTFS</a>・<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（空中写真）</a>を加工</span>
-        <span>駅位置　<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html">国土数値情報（鉄道）</a>を加工</span>
-        <span>気象　<a href="https://open-meteo.com/">Open-Meteo</a></span>
+        <span>交通 富山地鉄・万葉線・加越能・富山市 GTFS (CC0)</span>
+        <span>地図・建物・標高 Mapbox</span>
+        <span>軌道・バス経路補正 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
+        <span>黒部駅前の乗り場 <a href="https://www.city.kurobe.toyama.jp/category/page.aspx?servno=10951">黒部市 GTFS</a>・<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（空中写真）</a>を加工</span>
+        <span>駅位置 <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html">国土数値情報（鉄道）</a>を加工</span>
+        <span>気象 <a href="https://open-meteo.com/">Open-Meteo</a></span>
       </footer>
+
+      <section
+        id="settings-popover"
+        class="settings-popover"
+        hidden
+        aria-label="表示設定と共有"
+      >
+        <div class="popover-head">
+          <h2 class="section-title">表示設定</h2>
+          <button type="button" id="btn-close-settings" class="icon-btn" aria-label="表示設定を閉じる">
+            閉じる
+          </button>
+        </div>
+
+        <div class="popover-group">
+          <span class="popover-label">照明・時間帯</span>
+          <div class="choice-grid choice-grid-4" role="group" aria-label="照明と時間帯表現">
+            <button type="button" data-light="auto" class="choice-btn is-active" aria-pressed="true">自動</button>
+            <button type="button" data-light="day" class="choice-btn" aria-pressed="false">昼</button>
+            <button type="button" data-light="sunset" class="choice-btn" aria-pressed="false">夕</button>
+            <button type="button" data-light="night" class="choice-btn" aria-pressed="false">夜</button>
+          </div>
+        </div>
+
+        <div class="popover-group">
+          <div class="popover-label-row">
+            <span class="popover-label">天候エフェクト</span>
+            <span id="weather-info" class="weather-info">富山 --°C</span>
+          </div>
+          <div class="choice-grid choice-grid-4" role="group" aria-label="天候表示切替">
+            <button type="button" data-weather="auto" class="choice-btn is-active" aria-pressed="true">自動</button>
+            <button type="button" data-weather="clear" class="choice-btn" aria-pressed="false">晴</button>
+            <button type="button" data-weather="rain" class="choice-btn" aria-pressed="false">雨</button>
+            <button type="button" data-weather="snow" class="choice-btn" aria-pressed="false">雪</button>
+          </div>
+        </div>
+
+        <div class="popover-group">
+          <span class="popover-label">3Dレイヤー</span>
+          <div class="choice-grid choice-grid-2">
+            <button type="button" id="btn-buildings" class="toggle-btn is-active" aria-pressed="true">
+              3D建物
+            </button>
+            <button type="button" id="btn-mountains" class="toggle-btn is-active" aria-pressed="true">
+              立山連峰3D
+            </button>
+          </div>
+        </div>
+
+        <div class="popover-group popover-actions">
+          <button type="button" id="btn-share" class="secondary-btn" aria-label="現在の視点URLをコピー">
+            現在の視点URLをコピー
+          </button>
+          <button type="button" id="btn-install" class="primary-btn" hidden aria-label="ホーム画面にアプリを追加">
+            ホーム画面に追加
+          </button>
+        </div>
+      </section>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

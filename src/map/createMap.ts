@@ -22,6 +22,7 @@ export const VIEW_PRESETS: Record<
 };
 
 const TERRAIN_SOURCE_ID = 'toyama-terrain';
+const STATION_HIT_RADIUS = { rail: 20, tram: 18 } as const;
 
 export class MapboxAuthorizationError extends Error {
   constructor() {
@@ -58,6 +59,7 @@ export async function createToyamaMap(
   vehicleAt: (point: mapboxgl.Point) => string | null,
   onSelectVehicle: (vehicleId: string) => void,
   onSelectStation: (station: TransitStation) => void,
+  onEmptyMapClick?: () => void,
 ): Promise<ToyamaMapHandle> {
   const preset = VIEW_PRESETS[options.view];
   const camera = options.camera;
@@ -248,7 +250,15 @@ export async function createToyamaMap(
       },
     });
 
-    attachTransitSelection(map, dataset.stations, stationPosition, vehicleAt, onSelectVehicle, onSelectStation);
+    attachTransitSelection(
+      map,
+      dataset.stations,
+      stationPosition,
+      vehicleAt,
+      onSelectVehicle,
+      onSelectStation,
+      onEmptyMapClick,
+    );
 
     let currentPhase = phase;
     applyMapLighting(map, phase);
@@ -299,6 +309,7 @@ function attachTransitSelection(
   vehicleAt: (point: mapboxgl.Point) => string | null,
   onSelectVehicle: (id: string) => void,
   onSelectStation: (station: TransitStation) => void,
+  onEmptyMapClick?: () => void,
 ): void {
   const stationLayers = ['rail-stations-dot', 'tram-stations-dot'];
   const selectionLayers = ['rail-stations-label', ...stationLayers];
@@ -365,7 +376,7 @@ function attachTransitSelection(
       return;
     }
     // 小さな点の周囲もタップできるようにし、近接する電停は画面上で最も近い方を選ぶ。
-    const radius = 10;
+    const radius = Math.max(STATION_HIT_RADIUS.rail, STATION_HIT_RADIUS.tram);
     const features = map.queryRenderedFeatures(
       [[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]],
       { layers: stationLayers },
@@ -376,12 +387,14 @@ function attachTransitSelection(
       const station = typeof id === 'number' ? stations[id] : undefined;
       if (!station) continue;
       const distance = map.project(stationPosition(station)).dist(point);
-      if (distance < minDistance) {
+      const hitRadius = STATION_HIT_RADIUS[station.kind];
+      if (distance <= hitRadius && distance < minDistance) {
         nearest = station;
         minDistance = distance;
       }
     }
     if (nearest) onSelectStation(nearest);
+    else onEmptyMapClick?.();
   });
 }
 

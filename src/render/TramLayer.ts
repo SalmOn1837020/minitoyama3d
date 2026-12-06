@@ -420,7 +420,7 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
     const canvas = this.map.getCanvas();
     const screen = new THREE.Vector3();
     let best: string | null = null;
-    let bestDistance = 20;
+    let bestDistance = 24;
     for (const [id, state] of this.smoothMap) {
       screen.copy(state.mesh.position).applyMatrix4(this.camera.projectionMatrix);
       if (screen.z < -1 || screen.z > 1) continue;
