@@ -14,6 +14,7 @@ import {
   type WeatherMode,
 } from './render/WeatherOverlay';
 import { attachBottomSheetGestures, type SheetState } from './ui/bottomSheet';
+import { toggleLineVisibility } from './ui/lineFilter';
 import { buildShareUrl, parseShareState } from './ui/shareState';
 import type { RtSnapshot } from './transit/decodeGtfsRt';
 import {
@@ -289,7 +290,8 @@ async function boot(): Promise<void> {
   const shapeIndex = buildShapeIndex(dataset.shapes);
   const tripById = new Map(dataset.trips.map((t) => [t.id, t]));
   const lineByCode = new Map(dataset.lines.map((l) => [l.code, l]));
-  const visibleLines = new Set(dataset.lines.map((l) => l.code));
+  const allLineCodes = dataset.lines.map((l) => l.code);
+  let visibleLines = new Set(allLineCodes);
 
   let rtSnapshot: RtSnapshot | null = null;
   let rtError: string | null = null;
@@ -672,13 +674,9 @@ async function boot(): Promise<void> {
           label: line.name,
           meta: '路線',
           onPick: () => {
-            visibleLines.add(line.code);
-            const rowBtn = lineRowEls.get(line.code);
-            if (rowBtn) {
-              rowBtn.classList.remove('is-hidden');
-              rowBtn.setAttribute('aria-pressed', 'true');
-            }
-            mapHandle.setLineFilter(visibleLines);
+            const next = new Set(visibleLines);
+            next.add(line.code);
+            applyVisibleLines(next);
             const tracks = dataset.lineTracks[line.code];
             if (tracks && tracks.length > 0 && tracks[0].length > 0) {
               const mid = tracks[0][Math.floor(tracks[0].length / 2)];
@@ -886,18 +884,19 @@ async function boot(): Promise<void> {
     showToast(delayedOnly ? '3分以上遅延の車両のみ表示します' : '全車両を表示します');
   });
 
+  function applyVisibleLines(next: Set<string>): void {
+    visibleLines = next;
+    for (const [code, rowBtn] of lineRowEls.entries()) {
+      const shown = visibleLines.has(code);
+      rowBtn.classList.toggle('is-hidden', !shown);
+      rowBtn.setAttribute('aria-pressed', String(shown));
+    }
+    mapHandle.setLineFilter(visibleLines);
+  }
+
   for (const [code, rowBtn] of lineRowEls.entries()) {
     rowBtn.addEventListener('click', () => {
-      if (visibleLines.has(code)) {
-        visibleLines.delete(code);
-        rowBtn.classList.add('is-hidden');
-        rowBtn.setAttribute('aria-pressed', 'false');
-      } else {
-        visibleLines.add(code);
-        rowBtn.classList.remove('is-hidden');
-        rowBtn.setAttribute('aria-pressed', 'true');
-      }
-      mapHandle.setLineFilter(visibleLines);
+      applyVisibleLines(toggleLineVisibility(visibleLines, allLineCodes, code));
     });
   }
 
@@ -905,12 +904,7 @@ async function boot(): Promise<void> {
     delayedOnly = false;
     btnDelayedOnly.classList.remove('is-active');
     btnDelayedOnly.setAttribute('aria-pressed', 'false');
-    for (const [code, rowBtn] of lineRowEls.entries()) {
-      visibleLines.add(code);
-      rowBtn.classList.remove('is-hidden');
-      rowBtn.setAttribute('aria-pressed', 'true');
-    }
-    mapHandle.setLineFilter(visibleLines);
+    applyVisibleLines(new Set(allLineCodes));
     showToast('すべての路線を表示しました');
   });
 
