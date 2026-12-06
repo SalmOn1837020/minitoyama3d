@@ -19,14 +19,27 @@
   <body>
     <div class="app-shell">
       <header class="topbar" aria-label="マップ操作バー">
-        <div class="topbar-brand">
-          <h1 class="brand-title">Mini Toyama 3D</h1>
-          <span class="brand-sub">富山県 鉄道・路面電車・バス</span>
-        </div>
+        <div class="topbar-primary">
+          <div class="topbar-brand">
+            <h1 class="brand-title">Mini Toyama 3D</h1>
+            <span class="brand-sub">富山県 鉄道・路面電車・バス</span>
+          </div>
 
-        <div class="topbar-clock" aria-live="polite">
-          <span id="clock-time" class="figure clock-value">--:--:--</span>
-          <span id="clock-service" class="clock-service">JST</span>
+          <div class="topbar-meta">
+            <div class="topbar-clock" aria-live="polite">
+              <span id="clock-time" class="figure clock-value">--:--:--</span>
+              <span id="clock-service" class="clock-service">JST</span>
+            </div>
+            <button
+              type="button"
+              id="btn-toggle-panel"
+              class="action-btn is-active topbar-panel-btn"
+              aria-expanded="true"
+              aria-controls="ops-panel"
+            >
+              パネル
+            </button>
+          </div>
         </div>
 
         <nav class="topbar-controls" aria-label="表示と時刻の切り替え">
@@ -77,15 +90,6 @@
           </button>
           <button type="button" id="btn-share" class="action-btn" aria-label="現在の視点URLをコピー">
             URL共有
-          </button>
-          <button
-            type="button"
-            id="btn-toggle-panel"
-            class="action-btn is-active"
-            aria-expanded="true"
-            aria-controls="ops-panel"
-          >
-            パネル
           </button>
         </nav>
       </header>
@@ -140,52 +144,6 @@
                 <button type="button" data-weather="rain" class="weather-btn" aria-pressed="false">雨</button>
                 <button type="button" data-weather="snow" class="weather-btn" aria-pressed="false">雪</button>
               </div>
-            </div>
-          </section>
-
-          <section id="time-scrubber" class="panel-section" hidden aria-label="時刻シミュレーション">
-            <div class="section-head">
-              <label for="sim-slider" class="section-title">時刻表シミュレーション</label>
-              <span id="sim-speed" class="num section-meta">10倍速</span>
-            </div>
-            <input
-              id="sim-slider"
-              class="range-input"
-              type="range"
-              min="19800"
-              max="84600"
-              step="60"
-              value="28800"
-            />
-            <div class="range-marks num">
-              <span>05:30</span>
-              <span>12:00</span>
-              <span>18:00</span>
-              <span>23:30</span>
-            </div>
-            <div class="speed-group" role="group" aria-label="再生速度">
-              <button type="button" data-speed="0" class="speed-btn" aria-pressed="false">停止</button>
-              <button type="button" data-speed="1" class="speed-btn" aria-pressed="false">1x</button>
-              <button type="button" data-speed="10" class="speed-btn is-active" aria-pressed="true">10x</button>
-              <button type="button" data-speed="60" class="speed-btn" aria-pressed="false">60x</button>
-              <button type="button" data-speed="300" class="speed-btn" aria-pressed="false">300x</button>
-            </div>
-          </section>
-
-          <section class="panel-section" aria-label="系統フィルター">
-            <div class="section-head">
-              <h2 class="section-title">路線系統</h2>
-              <div class="head-actions">
-                <button type="button" id="btn-delayed-only" class="mini-toggle" aria-pressed="false">
-                  遅延のみ
-                </button>
-                <button type="button" id="btn-all-lines" class="link-btn">すべて表示</button>
-              </div>
-            </div>
-            <div id="line-list" class="line-list" role="list">
-              <div class="skeleton-row" aria-hidden="true"></div>
-              <div class="skeleton-row" aria-hidden="true"></div>
-              <div class="skeleton-row" aria-hidden="true"></div>
             </div>
           </section>
 
@@ -259,6 +217,52 @@
               <button type="button" id="btn-chase" class="secondary-btn" aria-pressed="false">
                 車窓ビュー
               </button>
+            </div>
+          </section>
+
+          <section id="time-scrubber" class="panel-section" hidden aria-label="時刻シミュレーション">
+            <div class="section-head">
+              <label for="sim-slider" class="section-title">時刻表シミュレーション</label>
+              <span id="sim-speed" class="num section-meta">10倍速</span>
+            </div>
+            <input
+              id="sim-slider"
+              class="range-input"
+              type="range"
+              min="19800"
+              max="84600"
+              step="60"
+              value="28800"
+            />
+            <div class="range-marks num">
+              <span>05:30</span>
+              <span>12:00</span>
+              <span>18:00</span>
+              <span>23:30</span>
+            </div>
+            <div class="speed-group" role="group" aria-label="再生速度">
+              <button type="button" data-speed="0" class="speed-btn" aria-pressed="false">停止</button>
+              <button type="button" data-speed="1" class="speed-btn" aria-pressed="false">1x</button>
+              <button type="button" data-speed="10" class="speed-btn is-active" aria-pressed="true">10x</button>
+              <button type="button" data-speed="60" class="speed-btn" aria-pressed="false">60x</button>
+              <button type="button" data-speed="300" class="speed-btn" aria-pressed="false">300x</button>
+            </div>
+          </section>
+
+          <section class="panel-section" aria-label="系統フィルター">
+            <div class="section-head">
+              <h2 class="section-title">路線系統</h2>
+              <div class="head-actions">
+                <button type="button" id="btn-delayed-only" class="mini-toggle" aria-pressed="false">
+                  遅延のみ
+                </button>
+                <button type="button" id="btn-all-lines" class="link-btn">すべて表示</button>
+              </div>
+            </div>
+            <div id="line-list" class="line-list" role="list">
+              <div class="skeleton-row" aria-hidden="true"></div>
+              <div class="skeleton-row" aria-hidden="true"></div>
+              <div class="skeleton-row" aria-hidden="true"></div>
             </div>
           </section>
         </aside>

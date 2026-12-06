@@ -173,7 +173,12 @@ async function boot(): Promise<void> {
     stationBoardEl.hidden = true;
     selectedId = vehicleId;
     vehicleLayer.setSelected(vehicleId);
+    if (!panelOpen) {
+      panelOpen = true;
+      updatePanelUi();
+    }
     renderDetail();
+    opsPanelEl.scrollTop = 0;
   }
 
   function selectStation(station: TransitStation): void {
@@ -183,7 +188,12 @@ async function boot(): Promise<void> {
     vehicleLayer.setSelected(null);
     detailEl.hidden = true;
     selectedStation = station;
+    if (!panelOpen) {
+      panelOpen = true;
+      updatePanelUi();
+    }
     renderStationBoard(liveMode ? Date.now() : simEpochMs);
+    opsPanelEl.scrollTop = 0;
   }
 
   const mapHandle = await createToyamaMap(
