@@ -1,7 +1,9 @@
 import mapboxgl from 'mapbox-gl';
 import type { Feature, LineString } from 'geojson';
+import { addRailDiagramSources } from './railDiagramLayers';
+import type { Coordinate, RailDiagram } from './railDiagram';
 import { applyMapLighting, getBasemapConfig, type LightingPhase } from './lighting';
-import type { ActiveVehicle, ToyamaDataset, TransitStation } from '../transit/engine';
+import type { ToyamaDataset, TransitStation } from '../transit/engine';
 
 export type ViewPresetKey = 'prefecture' | 'city' | 'station' | 'takaoka';
 
@@ -20,8 +22,6 @@ export const VIEW_PRESETS: Record<
 };
 
 const TERRAIN_SOURCE_ID = 'toyama-terrain';
-const VEHICLE_HITS_SOURCE_ID = 'vehicle-hits';
-const MAJOR_RAIL_STATIONS = new Set(['富山', '高岡', '新高岡', '魚津', '黒部宇奈月温泉']);
 
 export class MapboxAuthorizationError extends Error {
   constructor() {
@@ -31,12 +31,12 @@ export class MapboxAuthorizationError extends Error {
 }
 
 export interface ToyamaMapHandle {
+  railDiagram: RailDiagram;
   map: mapboxgl.Map;
   setBuildings3dEnabled(enabled: boolean): void;
   setMountains3dEnabled(enabled: boolean): void;
   setLighting(phase: LightingPhase): void;
   setLineFilter(visibleLines: Set<string>): void;
-  updateHitPoints(vehicles: ActiveVehicle[]): void;
   flyToPreset(key: ViewPresetKey): void;
   flyToPoint(lng: number, lat: number, zoom?: number): void;
 }
@@ -55,6 +55,7 @@ export async function createToyamaMap(
   container: HTMLElement,
   dataset: ToyamaDataset,
   options: InitialMapOptions,
+  vehicleAt: (point: mapboxgl.Point) => string | null,
   onSelectVehicle: (vehicleId: string) => void,
   onSelectStation: (station: TransitStation) => void,
 ): Promise<ToyamaMapHandle> {
@@ -89,23 +90,20 @@ export async function createToyamaMap(
     setTerrainEnabled(map, options.mountains3d !== false);
     // Separate rail/tram tracks, bus corridors, and airport flight paths
     const lineByCode = new Map(dataset.lines.map((l) => [l.code, l]));
-    const railTramFeatures: Feature<LineString>[] = [];
     const busFeatures: Feature<LineString>[] = [];
     const flightFeatures: Feature<LineString>[] = [];
 
     for (const [lineCode, polylines] of Object.entries(dataset.lineTracks)) {
       const meta = lineByCode.get(lineCode);
-      if (!meta) continue;
-      const weight = meta.vehicleType === 'shinkansen' ? 1.5 : meta.vehicleType === 'rail' ? 1.15 : 0.9;
+      if (!meta || (meta.vehicleType !== 'flight' && meta.vehicleType !== 'bus')) continue;
       for (const coords of polylines) {
         const feature: Feature<LineString> = {
           type: 'Feature',
-          properties: { line: lineCode, color: meta.color, weight },
+          properties: { line: lineCode, color: meta.color },
           geometry: { type: 'LineString', coordinates: coords },
         };
         if (meta.vehicleType === 'flight') flightFeatures.push(feature);
-        else if (meta.vehicleType === 'bus') busFeatures.push(feature);
-        else railTramFeatures.push(feature);
+        else busFeatures.push(feature);
       }
     }
 
@@ -149,10 +147,7 @@ export async function createToyamaMap(
       },
     });
 
-    map.addSource('rail-tracks', {
-      type: 'geojson',
-      data: { type: 'FeatureCollection', features: railTramFeatures },
-    });
+    const { diagram, stationPosition, setVisibleLines } = addRailDiagramSources(map, dataset);
 
     map.addLayer({
       id: 'rail-tracks-casing',
@@ -199,19 +194,6 @@ export async function createToyamaMap(
     });
 
     // Stations: rail stations visible at wide zooms, tram stops visible closer in
-    map.addSource('transit-stations', {
-      type: 'geojson',
-      data: {
-        type: 'FeatureCollection',
-        features: dataset.stations.map((s, id) => ({
-          type: 'Feature',
-          id,
-          properties: { name: s.name, kind: s.kind, major: s.kind === 'rail' && MAJOR_RAIL_STATIONS.has(s.name) },
-          geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
-        })),
-      },
-    });
-
     map.addLayer({
       id: 'rail-stations-dot',
       type: 'circle',
@@ -250,7 +232,7 @@ export async function createToyamaMap(
       slot: 'top',
       source: 'transit-stations',
       minzoom: 9.8,
-      filter: ['step', ['zoom'], ['==', ['get', 'major'], true], 13, ['==', ['get', 'kind'], 'rail']],
+      filter: ['step', ['zoom'], ['==', ['get', 'major'], true], 13, ['==', ['get', 'label'], true]],
       layout: {
         'text-field': ['get', 'name'],
         'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'],
@@ -266,28 +248,13 @@ export async function createToyamaMap(
       },
     });
 
-    // Invisible hit targets synced with 3D vehicles
-    map.addSource(VEHICLE_HITS_SOURCE_ID, {
-      type: 'geojson',
-      data: { type: 'FeatureCollection', features: [] },
-    });
-
-    map.addLayer({
-      id: 'vehicle-hits-layer',
-      type: 'circle',
-      source: VEHICLE_HITS_SOURCE_ID,
-      paint: {
-        'circle-radius': 20,
-        'circle-opacity': 0,
-      },
-    });
-
-    attachTransitSelection(map, dataset.stations, onSelectVehicle, onSelectStation);
+    attachTransitSelection(map, dataset.stations, stationPosition, vehicleAt, onSelectVehicle, onSelectStation);
 
     let currentPhase = phase;
     applyMapLighting(map, phase);
     return {
       map,
+      railDiagram: diagram,
       setBuildings3dEnabled(enabled) {
         buildingsEnabled = enabled;
         map.setConfigProperty('basemap', 'show3dBuildings', enabled);
@@ -303,23 +270,12 @@ export async function createToyamaMap(
         applyMapLighting(map, nextPhase);
       },
       setLineFilter(visibleLines: Set<string>) {
+        setVisibleLines(visibleLines);
         const expr: mapboxgl.FilterSpecification = ['in', ['get', 'line'], ['literal', [...visibleLines]]];
         map.setFilter('rail-tracks-casing', expr);
         map.setFilter('rail-tracks-line', expr);
         map.setFilter('bus-routes-line', expr);
         map.setFilter('flight-routes-line', expr);
-      },
-      updateHitPoints(vehicles: ActiveVehicle[]) {
-        const src = map.getSource<mapboxgl.GeoJSONSource>(VEHICLE_HITS_SOURCE_ID);
-        if (!src) return;
-        src.setData({
-          type: 'FeatureCollection',
-          features: vehicles.map((v) => ({
-            type: 'Feature',
-            properties: { id: v.id },
-            geometry: { type: 'Point', coordinates: [v.lng, v.lat] },
-          })),
-        });
       },
       flyToPreset(key: ViewPresetKey) {
         const p = VIEW_PRESETS[key];
@@ -339,11 +295,13 @@ export async function createToyamaMap(
 function attachTransitSelection(
   map: mapboxgl.Map,
   stations: TransitStation[],
+  stationPosition: (station: TransitStation) => Coordinate,
+  vehicleAt: (point: mapboxgl.Point) => string | null,
   onSelectVehicle: (id: string) => void,
   onSelectStation: (station: TransitStation) => void,
 ): void {
   const stationLayers = ['rail-stations-dot', 'tram-stations-dot'];
-  const selectionLayers = ['vehicle-hits-layer', 'rail-stations-label', ...stationLayers];
+  const selectionLayers = ['rail-stations-label', ...stationLayers];
   const canHover = window.matchMedia('(any-hover: hover)');
   const label = document.createElement('button');
   label.type = 'button';
@@ -365,30 +323,30 @@ function attachTransitSelection(
   popup.on('open', () => {
     popup.getElement()?.addEventListener('pointerleave', clearHover, { once: true });
   });
-  map.on('mousemove', selectionLayers, ({ features }) => {
-    if (!canHover.matches || !features?.length) return;
-    const feature = features.find((hit) => hit.layer?.id === 'vehicle-hits-layer') ?? features[0];
-    const station = feature.source === 'transit-stations' && typeof feature.id === 'number'
-      ? stations[feature.id] : undefined;
+  map.on('mousemove', ({ point }) => {
+    if (!canHover.matches) return;
+    const vehicle = vehicleAt(point);
+    const feature = vehicle ? undefined : map.queryRenderedFeatures(point, { layers: selectionLayers })[0];
+    const station = typeof feature?.id === 'number' ? stations[feature.id] : undefined;
     if (station !== hovered) {
       clearHover();
       if (station) {
         hovered = station;
-        const position: [number, number] = [station.lng, station.lat];
+        const position = stationPosition(station);
         const { x, y } = map.project(position);
         // 衝突回避で名前が省略された鉄道駅にも、電停と同じ操作で駅名を表示する。
         const alreadyLabeled = station.kind === 'rail' && map.queryRenderedFeatures(
           [[x - 8, y - 2], [x + 8, y + 24]], { layers: ['rail-stations-label'] },
-        ).some((hit) => hit.id === feature.id);
+        ).some((hit) => hit.id === feature?.id);
         if (!alreadyLabeled) {
           label.textContent = station.name;
           popup.setLngLat(position).addTo(map);
         }
       }
     }
-    map.getCanvas().style.cursor = 'pointer';
+    map.getCanvas().style.cursor = vehicle || station ? 'pointer' : '';
   });
-  map.on('mouseleave', selectionLayers, ({ originalEvent }) => {
+  map.on('mouseout', ({ originalEvent }) => {
     if (originalEvent.relatedTarget instanceof Node && popup.getElement()?.contains(originalEvent.relatedTarget)) return;
     clearHover();
   });
@@ -396,13 +354,12 @@ function attachTransitSelection(
   map.on('touchstart', clearHover);
   map.on('click', ({ point }) => {
     clearHover();
-    const direct = map.queryRenderedFeatures(point, { layers: ['vehicle-hits-layer', 'rail-stations-label'] });
-    const vehicle = direct.find((hit) => hit.layer?.id === 'vehicle-hits-layer');
-    if (typeof vehicle?.properties?.id === 'string') {
-      onSelectVehicle(vehicle.properties.id);
+    const vehicle = vehicleAt(point);
+    if (vehicle) {
+      onSelectVehicle(vehicle);
       return;
     }
-    const stationLabel = direct.find((hit) => hit.layer?.id === 'rail-stations-label');
+    const stationLabel = map.queryRenderedFeatures(point, { layers: ['rail-stations-label'] })[0];
     if (typeof stationLabel?.id === 'number' && stations[stationLabel.id]) {
       onSelectStation(stations[stationLabel.id]);
       return;
@@ -418,7 +375,7 @@ function attachTransitSelection(
     for (const { id } of features) {
       const station = typeof id === 'number' ? stations[id] : undefined;
       if (!station) continue;
-      const distance = map.project([station.lng, station.lat]).dist(point);
+      const distance = map.project(stationPosition(station)).dist(point);
       if (distance < minDistance) {
         nearest = station;
         minDistance = distance;
