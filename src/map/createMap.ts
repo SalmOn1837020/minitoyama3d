@@ -22,6 +22,7 @@ export const VIEW_PRESETS: Record<
 };
 
 const TERRAIN_SOURCE_ID = 'toyama-terrain';
+const STATION_HIT_RADIUS = { rail: 20, tram: 18 } as const;
 
 export class MapboxAuthorizationError extends Error {
   constructor() {
@@ -375,7 +376,7 @@ function attachTransitSelection(
       return;
     }
     // 小さな点の周囲もタップできるようにし、近接する電停は画面上で最も近い方を選ぶ。
-    const radius = 18;
+    const radius = Math.max(STATION_HIT_RADIUS.rail, STATION_HIT_RADIUS.tram);
     const features = map.queryRenderedFeatures(
       [[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]],
       { layers: stationLayers },
@@ -386,7 +387,8 @@ function attachTransitSelection(
       const station = typeof id === 'number' ? stations[id] : undefined;
       if (!station) continue;
       const distance = map.project(stationPosition(station)).dist(point);
-      if (distance < minDistance) {
+      const hitRadius = STATION_HIT_RADIUS[station.kind];
+      if (distance <= hitRadius && distance < minDistance) {
         nearest = station;
         minDistance = distance;
       }

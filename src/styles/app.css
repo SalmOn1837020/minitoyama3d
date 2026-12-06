@@ -904,7 +904,7 @@ body {
 .line-swatch[data-line="manyosen"] { background: var(--color-line-manyosen); }
 .line-swatch[data-line="chitetsu_bus"] { background: var(--color-line-chitetsu-bus); }
 .line-swatch[data-line="sekaiisan_bus"] { background: var(--color-line-sekaiisan-bus); }
-.line-swatch[data-line="maidohaya_bus"] { background: var(--color-line-maidohaya_bus); }
+.line-swatch[data-line="maidohaya_bus"] { background: var(--color-line-maidohaya-bus); }
 
 .line-name-row {
   display: flex;
@@ -1246,30 +1246,30 @@ body {
     overflow-y: auto;
   }
 
-  /* Keep Mapbox logo & attribution visible above the peek sheet, and move zoom/compass into right thumb zone */
-  .stage .mapboxgl-ctrl-bottom-left,
-  .stage .mapboxgl-ctrl-bottom-right {
-    bottom: 112px;
-    transition: opacity var(--dur-short) var(--ease-out);
+  .stage {
+    /* シートの下に Mapbox のロゴと帰属表示のスペースを確保する。 */
+    --sheet-bottom: var(--space-xl);
   }
 
   .stage .mapboxgl-ctrl-top-right {
     top: auto;
-    bottom: 148px;
+    bottom: calc(108px + var(--sheet-bottom));
     right: var(--space-xs);
-    transition: opacity var(--dur-short) var(--ease-out);
   }
 
-  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-top-right,
-  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-bottom-left,
-  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-bottom-right {
-    opacity: 0;
-    pointer-events: none;
+  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-top-right {
+    visibility: hidden;
   }
 
-  .mapboxgl-ctrl-group button {
+  .stage .mapboxgl-ctrl-group button {
     width: 40px;
     height: 40px;
+  }
+
+  @media (max-height: 24rem) {
+    .stage .mapboxgl-ctrl-top-right .mapboxgl-ctrl-group {
+      display: flex;
+    }
   }
 
   .map-hint {
@@ -1281,13 +1281,13 @@ body {
   .follow-bar {
     left: var(--space-xs);
     right: var(--space-xs);
-    bottom: 116px;
+    bottom: calc(116px + var(--sheet-bottom));
     transform: none;
     max-width: none;
   }
 
   .toast {
-    bottom: 122px;
+    bottom: calc(122px + var(--sheet-bottom));
     width: calc(100% - var(--space-md));
     text-align: center;
   }
@@ -1299,7 +1299,7 @@ body {
     top: auto;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--sheet-bottom);
     width: 100%;
     max-width: 100%;
     border-left: 0;
@@ -1323,11 +1323,11 @@ body {
   }
 
   .ops-panel[data-sheet="half"] {
-    max-height: 56dvh;
+    max-height: min(56dvh, calc(100% - var(--sheet-bottom)));
   }
 
   .ops-panel[data-sheet="full"] {
-    max-height: 82dvh;
+    max-height: min(82dvh, calc(100% - var(--sheet-bottom)));
   }
 
   .sheet-handle {
