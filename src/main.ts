@@ -8,6 +8,7 @@ import {
   type LiveWeather,
   type WeatherMode,
 } from './render/WeatherOverlay';
+import { buildShareUrl, parseShareState } from './ui/shareState';
 import type { RtSnapshot } from './transit/decodeGtfsRt';
 import {
   buildShapeIndex,
@@ -45,21 +46,6 @@ function getEl<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
-function parseViewParam(raw: string | null): ViewPresetKey {
-  if (raw === 'prefecture' || raw === 'city' || raw === 'station' || raw === 'takaoka') return raw;
-  return 'city';
-}
-
-function parseLightParam(raw: string | null): LightingMode {
-  if (raw === 'day' || raw === 'sunset' || raw === 'night') return raw;
-  return 'auto';
-}
-
-function parseWeatherParam(raw: string | null): WeatherMode {
-  if (raw === 'clear' || raw === 'rain' || raw === 'snow') return raw;
-  return 'auto';
-}
-
 async function boot(): Promise<void> {
   const mapEl = getEl<HTMLDivElement>('map');
   const weatherCanvasEl = getEl<HTMLCanvasElement>('weather-canvas');
@@ -81,6 +67,9 @@ async function boot(): Promise<void> {
   const btnRush = getEl<HTMLButtonElement>('btn-rush');
   const btnBuildings = getEl<HTMLButtonElement>('btn-buildings');
   const btnMountains = getEl<HTMLButtonElement>('btn-mountains');
+  const btnShare = getEl<HTMLButtonElement>('btn-share');
+  const btnTogglePanel = getEl<HTMLButtonElement>('btn-toggle-panel');
+  const opsPanelEl = getEl<HTMLElement>('ops-panel');
   const btnRefresh = getEl<HTMLButtonElement>('btn-refresh');
   const btnAllLines = getEl<HTMLButtonElement>('btn-all-lines');
   const btnDelayedOnly = getEl<HTMLButtonElement>('btn-delayed-only');
@@ -108,19 +97,21 @@ async function boot(): Promise<void> {
   const speedButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-speed]')];
   const weatherButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-weather]')];
 
-  const params = new URLSearchParams(window.location.search);
-  let liveMode = params.get('mode') !== 'rush';
-  let activeView: ViewPresetKey = parseViewParam(params.get('view'));
-  let lightMode: LightingMode = parseLightParam(params.get('light'));
-  let weatherMode: WeatherMode = parseWeatherParam(params.get('weather'));
-  let buildings3dEnabled = true;
-  let mountains3dEnabled = true;
+  const initial = parseShareState(window.location.search);
+  let liveMode = initial.liveMode;
+  let activeView: ViewPresetKey = initial.view;
+  let lightMode: LightingMode = initial.light;
+  let weatherMode: WeatherMode = initial.weather;
+  let buildings3dEnabled = initial.buildings3d;
+  let mountains3dEnabled = initial.mountains3d;
+  let panelOpen = !window.matchMedia('(max-width: 60rem)').matches;
   let delayedOnly = false;
   let simSpeed = 10;
   let liveWeather: LiveWeather | null = null;
   const weatherOverlay = new WeatherOverlay(weatherCanvasEl);
 
-  let simEpochMs = Date.parse('2026-06-08T08:00:00+09:00');
+  const dayStartMs = Date.parse('2026-06-08T00:00:00+09:00');
+  let simEpochMs = initial.simSec !== undefined ? dayStartMs + initial.simSec * 1000 : Date.parse('2026-06-08T08:00:00+09:00');
   let lastTickMs = performance.now();
 
   let dataset: ToyamaDataset;
@@ -195,16 +186,51 @@ async function boot(): Promise<void> {
     renderStationBoard(liveMode ? Date.now() : simEpochMs);
   }
 
-  const mapHandle = await createToyamaMap(mapEl, dataset, activeView, selectVehicle, selectStation);
+  const mapHandle = await createToyamaMap(
+    mapEl,
+    dataset,
+    {
+      view: activeView,
+      camera: initial.camera,
+      buildings3d: buildings3dEnabled,
+      mountains3d: mountains3dEnabled,
+    },
+    selectVehicle,
+    selectStation,
+  );
   mapHandle.map.addLayer(vehicleLayer);
 
+  function buildCurrentShareUrl(includeCamera: boolean): string {
+    const c = mapHandle.map.getCenter();
+    return buildShareUrl(window.location.href, {
+      liveMode,
+      view: activeView,
+      light: lightMode,
+      weather: weatherMode,
+      buildings3d: buildings3dEnabled,
+      mountains3d: mountains3dEnabled,
+      simSec: liveMode ? undefined : getJstParts(simEpochMs).secOfDay,
+      camera: includeCamera
+        ? {
+            lng: c.lng,
+            lat: c.lat,
+            zoom: mapHandle.map.getZoom(),
+            pitch: mapHandle.map.getPitch(),
+            bearing: mapHandle.map.getBearing(),
+          }
+        : undefined,
+    });
+  }
+
   function syncUrl(): void {
-    const u = new URL(window.location.href);
-    u.searchParams.set('mode', liveMode ? 'live' : 'rush');
-    u.searchParams.set('view', activeView);
-    u.searchParams.set('light', lightMode);
-    u.searchParams.set('weather', weatherMode);
-    window.history.replaceState({}, '', u.toString());
+    window.history.replaceState({}, '', buildCurrentShareUrl(false));
+  }
+
+  function updatePanelUi(): void {
+    opsPanelEl.classList.toggle('is-collapsed', !panelOpen);
+    btnTogglePanel.classList.toggle('is-active', panelOpen);
+    btnTogglePanel.setAttribute('aria-expanded', String(panelOpen));
+    btnTogglePanel.textContent = panelOpen ? 'パネル' : 'パネル表示';
   }
 
   function updateModeUi(): void {
@@ -475,7 +501,12 @@ async function boot(): Promise<void> {
 
   btnLive.addEventListener('click', () => {
     liveMode = true;
-    updateModeUi();
+    btnBuildings.classList.toggle('is-active', buildings3dEnabled);
+  btnBuildings.setAttribute('aria-pressed', String(buildings3dEnabled));
+  btnMountains.classList.toggle('is-active', mountains3dEnabled);
+  btnMountains.setAttribute('aria-pressed', String(mountains3dEnabled));
+  updatePanelUi();
+  updateModeUi();
     syncUrl();
     void pollGtfsRt();
   });
@@ -485,7 +516,12 @@ async function boot(): Promise<void> {
     simEpochMs = Date.parse('2026-06-08T08:00:00+09:00');
     simSliderEl.value = String(8 * 3600);
     if (simSpeed === 0) simSpeed = 10;
-    updateModeUi();
+    btnBuildings.classList.toggle('is-active', buildings3dEnabled);
+  btnBuildings.setAttribute('aria-pressed', String(buildings3dEnabled));
+  btnMountains.classList.toggle('is-active', mountains3dEnabled);
+  btnMountains.setAttribute('aria-pressed', String(mountains3dEnabled));
+  updatePanelUi();
+  updateModeUi();
     updateSpeedButtons();
     syncUrl();
   });
@@ -528,6 +564,7 @@ async function boot(): Promise<void> {
     btnBuildings.classList.toggle('is-active', buildings3dEnabled);
     btnBuildings.setAttribute('aria-pressed', String(buildings3dEnabled));
     mapHandle.setBuildings3dEnabled(buildings3dEnabled);
+    syncUrl();
   });
 
   btnMountains.addEventListener('click', () => {
@@ -535,6 +572,34 @@ async function boot(): Promise<void> {
     btnMountains.classList.toggle('is-active', mountains3dEnabled);
     btnMountains.setAttribute('aria-pressed', String(mountains3dEnabled));
     mapHandle.setMountains3dEnabled(mountains3dEnabled);
+    syncUrl();
+  });
+
+  btnTogglePanel.addEventListener('click', () => {
+    panelOpen = !panelOpen;
+    updatePanelUi();
+  });
+
+  let shareResetTimer: number | null = null;
+  btnShare.addEventListener('click', async () => {
+    const shareUrl = buildCurrentShareUrl(true);
+    window.history.replaceState({}, '', shareUrl);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        btnShare.textContent = 'コピー済';
+      } else {
+        btnShare.textContent = 'URL更新済';
+      }
+    } catch {
+      btnShare.textContent = 'URL更新済';
+    }
+    btnShare.classList.add('is-active');
+    if (shareResetTimer !== null) window.clearTimeout(shareResetTimer);
+    shareResetTimer = window.setTimeout(() => {
+      btnShare.textContent = 'URL共有';
+      btnShare.classList.remove('is-active');
+    }, 2000);
   });
 
   for (const btn of weatherButtons) {
@@ -613,6 +678,11 @@ async function boot(): Promise<void> {
     stationBoardEl.hidden = true;
   });
 
+  btnBuildings.classList.toggle('is-active', buildings3dEnabled);
+  btnBuildings.setAttribute('aria-pressed', String(buildings3dEnabled));
+  btnMountains.classList.toggle('is-active', mountains3dEnabled);
+  btnMountains.setAttribute('aria-pressed', String(mountains3dEnabled));
+  updatePanelUi();
   updateModeUi();
   updateViewButtons();
   updateLightButtons();

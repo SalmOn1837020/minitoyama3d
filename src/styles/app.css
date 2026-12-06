@@ -908,14 +908,41 @@ body {
   border-right: 0;
 }
 
+.ops-panel.is-collapsed {
+  display: none;
+}
+
 @media (max-width: 60rem) {
+  .topbar {
+    gap: var(--space-xs);
+    padding: var(--space-xs) var(--space-sm);
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .topbar-controls {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: var(--space-3xs);
+  }
+
+  .seg-btn,
+  .action-btn {
+    white-space: nowrap;
+    padding: var(--space-2xs) var(--space-xs);
+    font-size: var(--text-xs);
+  }
+
   .ops-panel {
     top: auto;
-    bottom: var(--space-xl);
+    bottom: var(--space-sm);
     left: var(--space-sm);
     right: var(--space-sm);
     width: auto;
-    max-height: 44vh;
+    max-height: 46vh;
   }
 
   .map-credits {

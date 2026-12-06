@@ -35,23 +35,36 @@ export interface ToyamaMapHandle {
   flyToPoint(lng: number, lat: number, zoom?: number): void;
 }
 
+export interface InitialMapOptions {
+  view: ViewPresetKey;
+  camera?: { lng: number; lat: number; zoom: number; pitch: number; bearing: number };
+  buildings3d?: boolean;
+  mountains3d?: boolean;
+}
+
 export function createToyamaMap(
   container: HTMLElement,
   dataset: ToyamaDataset,
-  initialView: ViewPresetKey,
+  options: InitialMapOptions,
   onSelectVehicle: (vehicleId: string) => void,
   onSelectStation: (station: TransitStation) => void,
 ): Promise<ToyamaMapHandle> {
   registerFlatPlainDemProtocol();
-  const preset = VIEW_PRESETS[initialView];
+  const preset = VIEW_PRESETS[options.view];
+  const initCenter: [number, number] = options.camera
+    ? [options.camera.lng, options.camera.lat]
+    : preset.center;
+  const initZoom = options.camera?.zoom ?? preset.zoom;
+  const initPitch = options.camera?.pitch ?? preset.pitch;
+  const initBearing = options.camera?.bearing ?? preset.bearing;
 
   const map = new maplibregl.Map({
     container,
     style: 'https://tiles.openfreemap.org/styles/positron',
-    center: preset.center,
-    zoom: preset.zoom,
-    pitch: preset.pitch,
-    bearing: preset.bearing,
+    center: initCenter,
+    zoom: initZoom,
+    pitch: initPitch,
+    bearing: initBearing,
     maxPitch: 80,
     attributionControl: false,
   });
@@ -70,7 +83,9 @@ export function createToyamaMap(
         maxzoom: 12,
       });
 
-      map.setTerrain({ source: TATEYAMA_DEM_SOURCE_ID, exaggeration: 1.55 });
+      if (options.mountains3d !== false) {
+        map.setTerrain({ source: TATEYAMA_DEM_SOURCE_ID, exaggeration: 1.55 });
+      }
 
       const firstSymbolId = map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
 
@@ -80,6 +95,9 @@ export function createToyamaMap(
           id: TATEYAMA_HILLSHADE_LAYER_ID,
           type: 'hillshade',
           source: TATEYAMA_DEM_SOURCE_ID,
+          layout: {
+            visibility: options.mountains3d === false ? 'none' : 'visible',
+          },
           paint: {
             'hillshade-exaggeration': 0.42,
             'hillshade-shadow-color': '#4d5d73',
@@ -111,6 +129,9 @@ export function createToyamaMap(
             'source-layer': 'building',
             minzoom: 12.5,
             filter: ['!', ['has', 'hide_3d']],
+            layout: {
+              visibility: options.buildings3d === false ? 'none' : 'visible',
+            },
             paint: {
               'fill-extrusion-color': [
                 'interpolate',

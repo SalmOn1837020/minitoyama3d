@@ -14,6 +14,7 @@ import {
 import { resolveLightingPhase } from '../map/lighting.ts';
 import { clampPlainElevation, sanitizeElevationGrid } from '../map/flatPlainDem.ts';
 import { classifyWmoCode } from '../render/WeatherOverlay.ts';
+import { buildShareUrl, parseShareState } from '../ui/shareState.ts';
 
 const dataset: ToyamaDataset = JSON.parse(
   fs.readFileSync(path.resolve('public/data/toyama.json'), 'utf8'),
@@ -238,4 +239,31 @@ test('flat-plain DEM clamps Toyama plain to 0m while preserving Tateyama peaks, 
   // World Heritage Bus & Maidohaya Bus included in dataset
   assert.ok(dataset.trips.some((t) => t.line === 'sekaiisan_bus'), 'Expected World Heritage Bus trips');
   assert.ok(dataset.trips.some((t) => t.line === 'maidohaya_bus'), 'Expected Maidohaya Bus trips');
+});
+
+test('buildShareUrl and parseShareState round-trip camera, time, lighting, weather, and 3D toggles', () => {
+  const url = buildShareUrl('https://minitoyama3d.y1837020.workers.dev/', {
+    liveMode: false,
+    view: 'takaoka',
+    light: 'night',
+    weather: 'snow',
+    buildings3d: false,
+    mountains3d: true,
+    simSec: 29400,
+    camera: { lng: 137.0261, lat: 36.7582, zoom: 13.45, pitch: 64, bearing: 118 },
+  });
+  const parsed = parseShareState(new URL(url).search);
+  assert.equal(parsed.liveMode, false);
+  assert.equal(parsed.view, 'takaoka');
+  assert.equal(parsed.light, 'night');
+  assert.equal(parsed.weather, 'snow');
+  assert.equal(parsed.buildings3d, false);
+  assert.equal(parsed.mountains3d, true);
+  assert.equal(parsed.simSec, 29400);
+  assert.ok(parsed.camera);
+  assert.equal(parsed.camera.lng, 137.0261);
+  assert.equal(parsed.camera.lat, 36.7582);
+  assert.equal(parsed.camera.zoom, 13.45);
+  assert.equal(parsed.camera.pitch, 64);
+  assert.equal(parsed.camera.bearing, 118);
 });

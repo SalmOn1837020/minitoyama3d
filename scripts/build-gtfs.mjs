@@ -340,11 +340,18 @@ loadGtfsFeed({
   mapLine: () => 'maidohaya_bus',
 });
 
-// 4. Toyama Major Railways (merge both OSM dumps, route station-to-station via Dijkstra on real OSM rail nodes!)
+// 4. Toyama Major Railways (merge OSM dumps if present, or reuse verified rail:* shapes from existing toyama.json in CI)
+const prevDataset = fs.existsSync(OUT_FILE) ? JSON.parse(fs.readFileSync(OUT_FILE, 'utf8')) : null;
 const osmNodes = new Map();
 const osmWays = new Map(); // id -> { nodes: number[], tags: object }
 const osmRelations = new Map();
 const osmStationByName = new Map();
+
+if (prevDataset?.stations) {
+  for (const st of prevDataset.stations) {
+    if (st.kind === 'rail') osmStationByName.set(st.name, [st.lng, st.lat]);
+  }
+}
 
 function ingestOsm(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -550,7 +557,12 @@ function addRailCorridor({
   dwellSec = 30,
 }) {
   const names = stationDefs.map((s) => s[0]);
-  const fwdCoords = routeAlongOsmWays(wayIds, names, 1.5);
+  const fwdShapeId = `rail:${idPrefix}_fwd`;
+  const revShapeId = `rail:${idPrefix}_rev`;
+  let fwdCoords = wayIds.length > 0 ? routeAlongOsmWays(wayIds, names, 1.5) : null;
+  if ((!fwdCoords || fwdCoords.length < 2) && prevDataset?.shapes?.[fwdShapeId]?.coords?.length >= 2) {
+    fwdCoords = prevDataset.shapes[fwdShapeId].coords;
+  }
   if (!fwdCoords || fwdCoords.length < 2) {
     throw new Error(`Failed to route OSM track geometry for ${idPrefix}`);
   }
@@ -561,8 +573,6 @@ function addRailCorridor({
   }
 
   const revCoords = [...fwdCoords].reverse();
-  const fwdShapeId = `rail:${idPrefix}_fwd`;
-  const revShapeId = `rail:${idPrefix}_rev`;
   shapes[fwdShapeId] = { coords: fwdCoords, length: polylineLength(fwdCoords) };
   shapes[revShapeId] = { coords: revCoords, length: polylineLength(revCoords) };
   lineTracks[line].push(fwdCoords);

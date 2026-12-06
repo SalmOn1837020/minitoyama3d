@@ -75,6 +75,18 @@
           <button type="button" id="btn-mountains" class="action-btn is-active" aria-pressed="true">
             立山3D
           </button>
+          <button type="button" id="btn-share" class="action-btn" aria-label="現在の視点URLをコピー">
+            URL共有
+          </button>
+          <button
+            type="button"
+            id="btn-toggle-panel"
+            class="action-btn is-active"
+            aria-expanded="true"
+            aria-controls="ops-panel"
+          >
+            パネル
+          </button>
         </nav>
       </header>
 
@@ -88,7 +100,7 @@
           </div>
         </noscript>
 
-        <aside class="ops-panel" aria-label="運行状況パネル">
+        <aside id="ops-panel" class="ops-panel" aria-label="運行状況パネル">
           <div class="plate ops-summary">
             <div class="summary-row">
               <div class="summary-stat">
