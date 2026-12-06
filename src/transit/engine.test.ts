@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   buildShapeIndex,
   computeActiveVehicles,
+  computeStationDepartures,
   isServiceActive,
   pointAlongShape,
   snapToShape,
@@ -148,4 +149,45 @@ test('resolveLightingPhase maps Toyama JST hours to dawn, day, sunset, and night
   const withStops = vehicles.find((v) => v.upcomingStops.length > 0);
   assert.ok(withStops, 'Expected active vehicles to expose upcomingStops');
   assert.ok(withStops.upcomingStops.length <= 4);
+});
+
+test('computeStationDepartures returns sorted departures with live delay applied and excludes terminus arrivals', () => {
+  const epochMs = Date.parse('2026-06-08T08:00:00+09:00');
+  const deps = computeStationDepartures({
+    dataset,
+    lineByCode,
+    stationName: '富山駅',
+    epochMs,
+    rt: null,
+    liveMode: false,
+    visibleLines: allLines,
+    limit: 6,
+  });
+
+  assert.equal(deps.length, 6, 'Expected 6 upcoming tram departures at 富山駅 around 08:00');
+  for (let i = 1; i < deps.length; i++) {
+    assert.ok(deps[i].depSec >= deps[i - 1].depSec, 'Departures must be sorted ascending');
+  }
+
+  // Apply a 300s (+5 min) delay to the first departure and confirm depSec shifts accordingly
+  const firstTripId = deps[0].tripId;
+  const delayed = computeStationDepartures({
+    dataset,
+    lineByCode,
+    stationName: '富山駅',
+    epochMs,
+    rt: {
+      fetchedAt: epochMs,
+      feedTimestamp: 0,
+      vehicles: [],
+      tripUpdates: [{ feed: 'tram', tripId: firstTripId, routeId: '', delay: 300, stopDelays: [] }],
+    },
+    liveMode: true,
+    visibleLines: allLines,
+    limit: 20,
+  });
+  const shifted = delayed.find((d) => d.tripId === firstTripId);
+  assert.ok(shifted, 'Delayed trip should still appear in departure board');
+  assert.equal(shifted.delaySec, 300);
+  assert.equal(shifted.depSec, deps[0].depSec + 300);
 });

@@ -1,6 +1,6 @@
 import maplibregl from 'maplibre-gl';
 import { MapLightingController, type LightingPhase } from './lighting';
-import type { ActiveVehicle, ToyamaDataset } from '../transit/engine';
+import type { ActiveVehicle, ToyamaDataset, TransitStation } from '../transit/engine';
 
 export type ViewPresetKey = 'prefecture' | 'city' | 'station' | 'takaoka';
 
@@ -28,6 +28,7 @@ export interface ToyamaMapHandle {
   setLineFilter(visibleLines: Set<string>): void;
   updateHitPoints(vehicles: ActiveVehicle[]): void;
   flyToPreset(key: ViewPresetKey): void;
+  flyToPoint(lng: number, lat: number, zoom?: number): void;
 }
 
 export function createToyamaMap(
@@ -35,6 +36,7 @@ export function createToyamaMap(
   dataset: ToyamaDataset,
   initialView: ViewPresetKey,
   onSelectVehicle: (vehicleId: string) => void,
+  onSelectStation: (station: TransitStation) => void,
 ): Promise<ToyamaMapHandle> {
   const preset = VIEW_PRESETS[initialView];
 
@@ -299,6 +301,28 @@ export function createToyamaMap(
         if (typeof id === 'string') onSelectVehicle(id);
       });
 
+      const stationLayers = ['rail-stations-dot', 'rail-stations-label', 'tram-stations-dot', 'tram-stations-label'];
+      for (const layerId of stationLayers) {
+        map.on('mouseenter', layerId, () => {
+          map.getCanvas().style.cursor = 'pointer';
+        });
+        map.on('mouseleave', layerId, () => {
+          map.getCanvas().style.cursor = '';
+        });
+        map.on('click', layerId, (e) => {
+          // Prefer clicking a vehicle when a vehicle hit-target sits right on top of a station
+          const vehicleHits = map.queryRenderedFeatures(e.point, { layers: ['vehicle-hits-layer'] });
+          if (vehicleHits.length > 0) return;
+          const feat = e.features?.[0];
+          const name = feat?.properties?.name;
+          const kind = feat?.properties?.kind;
+          if (typeof name === 'string' && feat?.geometry.type === 'Point') {
+            const [lng, lat] = feat.geometry.coordinates as [number, number];
+            onSelectStation({ name, lng, lat, kind: kind === 'tram' ? 'tram' : 'rail' });
+          }
+        });
+      }
+
       const lighting = new MapLightingController(map);
 
       const handle: ToyamaMapHandle = {
@@ -332,6 +356,9 @@ export function createToyamaMap(
         flyToPreset(key: ViewPresetKey) {
           const p = VIEW_PRESETS[key];
           map.flyTo({ center: p.center, zoom: p.zoom, pitch: p.pitch, bearing: p.bearing, duration: 900 });
+        },
+        flyToPoint(lng: number, lat: number, zoom = 14.8) {
+          map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom), duration: 800 });
         },
       };
 

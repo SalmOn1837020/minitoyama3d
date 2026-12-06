@@ -89,11 +89,15 @@
             <div class="summary-row">
               <div class="summary-stat">
                 <span id="active-count" class="figure summary-figure">--</span>
-                <span class="summary-label">運行中の車両</span>
+                <span class="summary-label">運行中</span>
               </div>
               <div class="summary-stat">
                 <span id="live-count" class="figure summary-figure">--</span>
                 <span class="summary-label">GPS受信</span>
+              </div>
+              <div class="summary-stat">
+                <span id="delayed-count" class="figure summary-figure">--</span>
+                <span class="summary-label">遅延3分+</span>
               </div>
             </div>
             <div class="summary-status">
@@ -101,6 +105,18 @@
               <button type="button" id="btn-refresh" class="plate-btn">更新</button>
             </div>
           </div>
+
+          <section class="panel-section search-section" aria-label="駅と路線のクイック検索">
+            <label for="station-search" class="visually-hidden">駅・電停・路線を検索</label>
+            <input
+              id="station-search"
+              class="search-input"
+              type="search"
+              placeholder="駅・電停・路線を検索（例: 雨晴・富山駅）"
+              autocomplete="off"
+            />
+            <div id="search-results" class="search-results" hidden role="listbox" aria-label="検索候補"></div>
+          </section>
 
           <section id="time-scrubber" class="panel-section" hidden aria-label="時刻シミュレーション">
             <div class="section-head">
@@ -134,7 +150,12 @@
           <section class="panel-section" aria-label="系統フィルター">
             <div class="section-head">
               <h2 class="section-title">路線系統</h2>
-              <button type="button" id="btn-all-lines" class="link-btn">すべて表示</button>
+              <div class="head-actions">
+                <button type="button" id="btn-delayed-only" class="mini-toggle" aria-pressed="false">
+                  遅延のみ
+                </button>
+                <button type="button" id="btn-all-lines" class="link-btn">すべて表示</button>
+              </div>
             </div>
             <div id="line-list" class="line-list" role="list">
               <div class="skeleton-row" aria-hidden="true"></div>
@@ -144,6 +165,30 @@
           </section>
 
           <section id="state-banner" class="state-banner" hidden aria-live="polite"></section>
+
+          <section id="station-board" class="station-board" hidden aria-label="駅・電停の発車案内">
+            <div class="detail-head">
+              <div class="detail-line">
+                <h2 id="station-title" class="detail-title"></h2>
+                <span id="station-kind" class="kind-tag">駅</span>
+              </div>
+              <button type="button" id="btn-close-station" class="icon-btn" aria-label="発車案内を閉じる">
+                閉じる
+              </button>
+            </div>
+            <div id="station-empty" class="board-empty" hidden>
+              今後90分以内に発車する便はありません。
+            </div>
+            <table id="station-table" class="stops-table board-table" aria-label="発車予定一覧">
+              <thead>
+                <tr>
+                  <th>行先</th>
+                  <th>発車</th>
+                </tr>
+              </thead>
+              <tbody id="station-tbody"></tbody>
+            </table>
+          </section>
 
           <section id="tram-detail" class="tram-detail" hidden aria-label="選択中の車両詳細">
             <div class="detail-head">

@@ -59,6 +59,17 @@ export interface UpcomingStop {
   arrSec: number;
 }
 
+export interface StationDeparture {
+  tripId: string;
+  line: string;
+  lineName: string;
+  color: string;
+  headsign: string;
+  depSec: number;
+  minRemaining: number;
+  delaySec: number;
+}
+
 export interface ActiveVehicle {
   id: string;
   tripId: string;
@@ -404,4 +415,72 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
   }
 
   return results;
+}
+
+export interface DepartureParams {
+  dataset: ToyamaDataset;
+  lineByCode: Map<string, TransitLine>;
+  stationName: string;
+  epochMs: number;
+  rt: RtSnapshot | null;
+  liveMode: boolean;
+  visibleLines: Set<string>;
+  limit?: number;
+}
+
+export function computeStationDepartures(params: DepartureParams): StationDeparture[] {
+  const { dataset, lineByCode, stationName, epochMs, rt, liveMode, visibleLines, limit = 8 } = params;
+  const { ymd, dayOfWeek, secOfDay } = getJstParts(epochMs);
+
+  const activeServices = new Set<string>();
+  for (const [key, rule] of Object.entries(dataset.calendars)) {
+    if (isServiceActive(rule, ymd, dayOfWeek)) activeServices.add(key);
+  }
+
+  const delayByTrip = new Map<string, number>();
+  if (liveMode && rt) {
+    for (const tu of rt.tripUpdates) {
+      if (tu.tripId) delayByTrip.set(tu.tripId, tu.delay);
+    }
+  }
+
+  const targetIdx = dataset.stopNames.indexOf(stationName);
+  if (targetIdx < 0) return [];
+
+  const windowEnd = secOfDay + 5400; // next 90 minutes
+  const out: StationDeparture[] = [];
+
+  for (const trip of dataset.trips) {
+    if (!activeServices.has(trip.service)) continue;
+    if (!visibleLines.has(trip.line)) continue;
+    const lineMeta = lineByCode.get(trip.line);
+    if (!lineMeta) continue;
+
+    const delaySec = liveMode ? (delayByTrip.get(trip.id) ?? 0) : 0;
+    // Quick time-bounds reject before scanning stops
+    if (trip.end + delaySec < secOfDay - 30 || trip.start + delaySec > windowEnd) continue;
+
+    // Exclude final terminus stop (index stops.length - 1) since no departure leaves from it
+    for (let i = 0; i < trip.stops.length - 1; i++) {
+      const stop = trip.stops[i];
+      if (stop[3] !== targetIdx) continue;
+      const depSec = stop[1] + delaySec;
+      if (depSec >= secOfDay - 30 && depSec <= windowEnd) {
+        out.push({
+          tripId: trip.id,
+          line: trip.line,
+          lineName: lineMeta.name,
+          color: lineMeta.color,
+          headsign: trip.headsign,
+          depSec,
+          minRemaining: Math.max(0, Math.round((depSec - secOfDay) / 60)),
+          delaySec,
+        });
+        break;
+      }
+    }
+  }
+
+  out.sort((a, b) => a.depSec - b.depSec);
+  return out.slice(0, limit);
 }

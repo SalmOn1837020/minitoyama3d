@@ -14,6 +14,7 @@ interface SmoothState {
   vehicleType: VehicleType;
   mesh: THREE.Group;
   ring: THREE.Mesh;
+  delayRing: THREE.Mesh;
 }
 
 function lerpAngleDeg(from: number, to: number, t: number): number {
@@ -33,6 +34,7 @@ const SHARED = {
   tail: new THREE.MeshBasicMaterial({ color: 0xe11d48 }),
   panto: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 }),
   ring: new THREE.MeshBasicMaterial({ color: 0x2563eb, side: THREE.DoubleSide }),
+  delayRing: new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide }),
 };
 
 const colorMatCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -45,16 +47,20 @@ function getBodyMat(hex: string): THREE.MeshStandardMaterial {
   return mat;
 }
 
-function addSelectionRing(group: THREE.Group, inner: number, outer: number): THREE.Mesh {
-  const ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 24), SHARED.ring);
+function addRings(group: THREE.Group, inner: number, outer: number): { ring: THREE.Mesh; delayRing: THREE.Mesh } {
+  const geo = new THREE.RingGeometry(inner, outer, 24);
+  const ring = new THREE.Mesh(geo, SHARED.ring);
   ring.position.set(0, 0, 0.35);
   ring.visible = false;
-  group.add(ring);
-  return ring;
+  const delayRing = new THREE.Mesh(geo, SHARED.delayRing);
+  delayRing.position.set(0, 0, 0.3);
+  delayRing.visible = false;
+  group.add(ring, delayRing);
+  return { ring, delayRing };
 }
 
 // Hokuriku Shinkansen W7/E7: streamlined ivory body, cobalt roof, copper stripe, tapered nose cones
-function buildShinkansenMesh(): { group: THREE.Group; ring: THREE.Mesh } {
+function buildShinkansenMesh(): { group: THREE.Group; ring: THREE.Mesh; delayRing: THREE.Mesh } {
   const group = new THREE.Group();
   const w = 3.4;
   const bodyLen = 30;
@@ -95,11 +101,11 @@ function buildShinkansenMesh(): { group: THREE.Group; ring: THREE.Mesh } {
   tail.position.set(0, -(bodyLen / 2 + 4.4), 1.35);
   group.add(tail);
 
-  return { group, ring: addSelectionRing(group, 14, 17.5) };
+  return { group, ...addRings(group, 14, 17.5) };
 }
 
 // Regional 3-car train (Ainokaze 521 series, JR Takayama/Himi/Johana, Chitetsu Railway)
-function buildRailMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh } {
+function buildRailMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh; delayRing: THREE.Mesh } {
   const group = new THREE.Group();
   const stripeMat = getBodyMat(colorHex);
   const w = 2.95;
@@ -135,11 +141,11 @@ function buildRailMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh
   tail.position.set(0, -14.8, 1.15);
   group.add(tail);
 
-  return { group, ring: addSelectionRing(group, 11.5, 14.5) };
+  return { group, ...addRings(group, 11.5, 14.5) };
 }
 
 // Toyama low-floor 2-car articulated tram (Centram / Portram / Manyosen Aitram)
-function buildTramMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh } {
+function buildTramMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh; delayRing: THREE.Mesh } {
   const group = new THREE.Group();
   const bodyMat = getBodyMat(colorHex);
   const w = 2.6;
@@ -175,11 +181,11 @@ function buildTramMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh
   tail.position.set(0, -8.86, 1.05);
   group.add(tail);
 
-  return { group, ring: addSelectionRing(group, 6.8, 8.8) };
+  return { group, ...addRings(group, 6.8, 8.8) };
 }
 
 // Toyama Chitetsu transit bus (compact single-deck silhouette)
-function buildBusMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh } {
+function buildBusMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh; delayRing: THREE.Mesh } {
   const group = new THREE.Group();
   const bodyMat = getBodyMat(colorHex);
   const w = 2.45;
@@ -205,10 +211,10 @@ function buildBusMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh 
   tail.position.set(0, -(len / 2 + 0.06), 0.9);
   group.add(tail);
 
-  return { group, ring: addSelectionRing(group, 5.2, 6.8) };
+  return { group, ...addRings(group, 5.2, 6.8) };
 }
 
-function buildVehicleMesh(type: VehicleType, colorHex: string): { group: THREE.Group; ring: THREE.Mesh } {
+function buildVehicleMesh(type: VehicleType, colorHex: string): { group: THREE.Group; ring: THREE.Mesh; delayRing: THREE.Mesh } {
   if (type === 'shinkansen') return buildShinkansenMesh();
   if (type === 'rail') return buildRailMesh(colorHex);
   if (type === 'bus') return buildBusMesh(colorHex);
@@ -358,6 +364,7 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
           vehicleType: v.vehicleType,
           mesh: built.group,
           ring: built.ring,
+          delayRing: built.delayRing,
         };
         this.smoothMap.set(v.id, state);
       }
@@ -385,7 +392,9 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
       state.mesh.position.set(xMeters, yMeters, zLift);
       state.mesh.rotation.set(0, 0, (-state.bearing * Math.PI) / 180);
       state.mesh.scale.setScalar(baseScale * typeMul);
-      state.ring.visible = v.id === this.selectedId;
+      const isSelected = v.id === this.selectedId;
+      state.ring.visible = isSelected;
+      state.delayRing.visible = !isSelected && v.delaySec >= 180;
     }
 
     for (const [id, state] of this.smoothMap.entries()) {

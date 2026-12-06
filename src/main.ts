@@ -6,13 +6,16 @@ import type { RtSnapshot } from './transit/decodeGtfsRt';
 import {
   buildShapeIndex,
   computeActiveVehicles,
+  computeStationDepartures,
   getDayLabelJst,
   getJstParts,
   type ActiveVehicle,
   type ToyamaDataset,
+  type TransitStation,
 } from './transit/engine';
 
 const POLL_MS = 15_000;
+const DELAY_THRESHOLD_SEC = 180;
 type FollowMode = 'none' | 'overhead' | 'chase';
 
 function formatClock(secOfDay: number): string {
@@ -52,7 +55,10 @@ async function boot(): Promise<void> {
   const clockServiceEl = getEl<HTMLSpanElement>('clock-service');
   const activeCountEl = getEl<HTMLSpanElement>('active-count');
   const liveCountEl = getEl<HTMLSpanElement>('live-count');
+  const delayedCountEl = getEl<HTMLSpanElement>('delayed-count');
   const feedStatusEl = getEl<HTMLSpanElement>('feed-status');
+  const searchInputEl = getEl<HTMLInputElement>('station-search');
+  const searchResultsEl = getEl<HTMLDivElement>('search-results');
   const lineListEl = getEl<HTMLDivElement>('line-list');
   const stateBannerEl = getEl<HTMLElement>('state-banner');
   const timeScrubberEl = getEl<HTMLElement>('time-scrubber');
@@ -63,6 +69,14 @@ async function boot(): Promise<void> {
   const btnBuildings = getEl<HTMLButtonElement>('btn-buildings');
   const btnRefresh = getEl<HTMLButtonElement>('btn-refresh');
   const btnAllLines = getEl<HTMLButtonElement>('btn-all-lines');
+  const btnDelayedOnly = getEl<HTMLButtonElement>('btn-delayed-only');
+  const stationBoardEl = getEl<HTMLElement>('station-board');
+  const stationKindEl = getEl<HTMLSpanElement>('station-kind');
+  const stationTitleEl = getEl<HTMLHeadingElement>('station-title');
+  const stationEmptyEl = getEl<HTMLDivElement>('station-empty');
+  const stationTableEl = getEl<HTMLTableElement>('station-table');
+  const stationTbodyEl = getEl<HTMLTableSectionElement>('station-tbody');
+  const btnCloseStation = getEl<HTMLButtonElement>('btn-close-station');
   const detailEl = getEl<HTMLElement>('tram-detail');
   const detailSwatchEl = getEl<HTMLSpanElement>('detail-swatch');
   const detailTitleEl = getEl<HTMLHeadingElement>('detail-title');
@@ -84,6 +98,7 @@ async function boot(): Promise<void> {
   let activeView: ViewPresetKey = parseViewParam(params.get('view'));
   let lightMode: LightingMode = parseLightParam(params.get('light'));
   let buildings3dEnabled = true;
+  let delayedOnly = false;
   let simSpeed = 10;
 
   let simEpochMs = Date.parse('2026-06-08T08:00:00+09:00');
@@ -110,8 +125,10 @@ async function boot(): Promise<void> {
   let rtSnapshot: RtSnapshot | null = null;
   let rtError: string | null = null;
   let selectedId: string | null = null;
+  let selectedStation: TransitStation | null = null;
   let followMode: FollowMode = 'none';
-  let activeVehicles: ActiveVehicle[] = [];
+  let allActiveVehicles: ActiveVehicle[] = [];
+  let displayedVehicles: ActiveVehicle[] = [];
 
   const lineCountEls = new Map<string, HTMLSpanElement>();
   const lineRowEls = new Map<string, HTMLButtonElement>();
@@ -140,11 +157,26 @@ async function boot(): Promise<void> {
   }
 
   const vehicleLayer = new TramLayer();
-  const mapHandle = await createToyamaMap(mapEl, dataset, activeView, (vehicleId) => {
+
+  function selectVehicle(vehicleId: string): void {
+    selectedStation = null;
+    stationBoardEl.hidden = true;
     selectedId = vehicleId;
     vehicleLayer.setSelected(vehicleId);
     renderDetail();
-  });
+  }
+
+  function selectStation(station: TransitStation): void {
+    selectedId = null;
+    followMode = 'none';
+    updateFollowButtons();
+    vehicleLayer.setSelected(null);
+    detailEl.hidden = true;
+    selectedStation = station;
+    renderStationBoard(liveMode ? Date.now() : simEpochMs);
+  }
+
+  const mapHandle = await createToyamaMap(mapEl, dataset, activeView, selectVehicle, selectStation);
   mapHandle.map.addLayer(vehicleLayer);
 
   function syncUrl(): void {
@@ -195,8 +227,70 @@ async function boot(): Promise<void> {
     btnChase.setAttribute('aria-pressed', String(followMode === 'chase'));
   }
 
+  function renderStationBoard(epochMs: number): void {
+    if (!selectedStation) {
+      stationBoardEl.hidden = true;
+      return;
+    }
+    stationBoardEl.hidden = false;
+    stationKindEl.textContent = selectedStation.kind === 'tram' ? '電停' : '鉄道駅';
+    stationTitleEl.textContent = selectedStation.name;
+
+    const deps = computeStationDepartures({
+      dataset,
+      lineByCode,
+      stationName: selectedStation.name,
+      epochMs,
+      rt: rtSnapshot,
+      liveMode,
+      visibleLines,
+      limit: 8,
+    });
+
+    if (deps.length === 0) {
+      stationEmptyEl.hidden = false;
+      stationTableEl.hidden = true;
+      stationTbodyEl.innerHTML = '';
+      return;
+    }
+
+    stationEmptyEl.hidden = true;
+    stationTableEl.hidden = false;
+    stationTbodyEl.innerHTML = deps
+      .map((d) => {
+        const minText = d.minRemaining <= 0 ? 'まもなく' : `あと${d.minRemaining}分`;
+        const delayTag = d.delaySec >= 60 ? ` <span class="delay-badge">+${Math.round(d.delaySec / 60)}分</span>` : '';
+        return `
+          <tr class="board-row" data-trip-id="${d.tripId}">
+            <td>
+              <div class="board-dest">
+                <span class="line-swatch" data-line="${d.line}"></span>
+                <span>${d.headsign}</span>
+              </div>
+            </td>
+            <td class="board-time">
+              <span class="board-min">${minText}</span>
+              ${formatHm(d.depSec)}${delayTag}
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    for (const row of stationTbodyEl.querySelectorAll<HTMLTableRowElement>('tr[data-trip-id]')) {
+      row.addEventListener('click', () => {
+        const tid = row.dataset.tripId;
+        const match = allActiveVehicles.find((v) => v.tripId === tid);
+        if (match) {
+          selectVehicle(match.id);
+          mapHandle.flyToPoint(match.lng, match.lat, 15.2);
+        }
+      });
+    }
+  }
+
   function renderDetail(): void {
-    const v = activeVehicles.find((item) => item.id === selectedId);
+    const v = displayedVehicles.find((item) => item.id === selectedId);
     if (!v) {
       detailEl.hidden = true;
       followMode = 'none';
@@ -236,6 +330,96 @@ async function boot(): Promise<void> {
       detailUpcomingBodyEl.innerHTML = '';
     }
   }
+
+  // Quick search across stations & lines
+  interface SearchHit {
+    label: string;
+    meta: string;
+    onPick: () => void;
+  }
+
+  function buildSearchHits(query: string): SearchHit[] {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const hits: SearchHit[] = [];
+
+    for (const st of dataset.stations) {
+      if (st.name.toLowerCase().includes(q)) {
+        hits.push({
+          label: st.name,
+          meta: st.kind === 'tram' ? '電停' : '鉄道駅',
+          onPick: () => {
+            mapHandle.flyToPoint(st.lng, st.lat, st.kind === 'tram' ? 15.2 : 13.8);
+            selectStation(st);
+          },
+        });
+      }
+      if (hits.length >= 6) break;
+    }
+
+    for (const line of dataset.lines) {
+      if (hits.length >= 8) break;
+      if (line.name.toLowerCase().includes(q) || line.desc.toLowerCase().includes(q)) {
+        hits.push({
+          label: line.name,
+          meta: '路線',
+          onPick: () => {
+            visibleLines.add(line.code);
+            const rowBtn = lineRowEls.get(line.code);
+            if (rowBtn) {
+              rowBtn.classList.remove('is-hidden');
+              rowBtn.setAttribute('aria-pressed', 'true');
+            }
+            mapHandle.setLineFilter(visibleLines);
+            const tracks = dataset.lineTracks[line.code];
+            if (tracks && tracks.length > 0 && tracks[0].length > 0) {
+              const mid = tracks[0][Math.floor(tracks[0].length / 2)];
+              mapHandle.flyToPoint(mid[0], mid[1], line.vehicleType === 'tram' ? 14.4 : 12.2);
+            }
+          },
+        });
+      }
+    }
+    return hits;
+  }
+
+  let currentHits: SearchHit[] = [];
+  function renderSearchResults(): void {
+    currentHits = buildSearchHits(searchInputEl.value);
+    if (currentHits.length === 0) {
+      searchResultsEl.hidden = true;
+      searchResultsEl.innerHTML = '';
+      return;
+    }
+    searchResultsEl.hidden = false;
+    searchResultsEl.innerHTML = '';
+    for (const hit of currentHits) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'search-item';
+      btn.setAttribute('role', 'option');
+      btn.innerHTML = `<span>${hit.label}</span><span class="search-item-meta">${hit.meta}</span>`;
+      btn.addEventListener('click', () => {
+        hit.onPick();
+        searchInputEl.value = '';
+        searchResultsEl.hidden = true;
+      });
+      searchResultsEl.appendChild(btn);
+    }
+  }
+
+  searchInputEl.addEventListener('input', renderSearchResults);
+  searchInputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && currentHits.length > 0) {
+      e.preventDefault();
+      currentHits[0].onPick();
+      searchInputEl.value = '';
+      searchResultsEl.hidden = true;
+    } else if (e.key === 'Escape') {
+      searchInputEl.value = '';
+      searchResultsEl.hidden = true;
+    }
+  });
 
   async function pollGtfsRt(): Promise<void> {
     if (!liveMode) return;
@@ -315,6 +499,12 @@ async function boot(): Promise<void> {
     void pollGtfsRt();
   });
 
+  btnDelayedOnly.addEventListener('click', () => {
+    delayedOnly = !delayedOnly;
+    btnDelayedOnly.classList.toggle('is-active', delayedOnly);
+    btnDelayedOnly.setAttribute('aria-pressed', String(delayedOnly));
+  });
+
   for (const [code, rowBtn] of lineRowEls.entries()) {
     rowBtn.addEventListener('click', () => {
       if (visibleLines.has(code)) {
@@ -331,6 +521,9 @@ async function boot(): Promise<void> {
   }
 
   btnAllLines.addEventListener('click', () => {
+    delayedOnly = false;
+    btnDelayedOnly.classList.remove('is-active');
+    btnDelayedOnly.setAttribute('aria-pressed', 'false');
     for (const [code, rowBtn] of lineRowEls.entries()) {
       visibleLines.add(code);
       rowBtn.classList.remove('is-hidden');
@@ -365,6 +558,11 @@ async function boot(): Promise<void> {
     detailEl.hidden = true;
   });
 
+  btnCloseStation.addEventListener('click', () => {
+    selectedStation = null;
+    stationBoardEl.hidden = true;
+  });
+
   updateModeUi();
   updateViewButtons();
   updateLightButtons();
@@ -374,6 +572,7 @@ async function boot(): Promise<void> {
   window.setInterval(() => void pollGtfsRt(), POLL_MS);
 
   let lastUiUpdateMs = 0;
+  let lastBoardUpdateMs = 0;
   function frame(nowMs: number): void {
     const dtSec = Math.min(0.2, Math.max(0, (nowMs - lastTickMs) / 1000));
     lastTickMs = nowMs;
@@ -390,7 +589,7 @@ async function boot(): Promise<void> {
     const parts = getJstParts(epochMs);
     const phase = resolveLightingPhase(lightMode, parts.secOfDay);
 
-    activeVehicles = computeActiveVehicles({
+    allActiveVehicles = computeActiveVehicles({
       dataset,
       shapeIndex,
       tripById,
@@ -401,8 +600,12 @@ async function boot(): Promise<void> {
       visibleLines,
     });
 
+    displayedVehicles = delayedOnly
+      ? allActiveVehicles.filter((v) => v.delaySec >= DELAY_THRESHOLD_SEC)
+      : allActiveVehicles;
+
     vehicleLayer.setLighting(phase, parts.secOfDay);
-    vehicleLayer.setVehicles(activeVehicles);
+    vehicleLayer.setVehicles(displayedVehicles);
     mapHandle.setLighting(phase);
     document.documentElement.dataset.theme = phase === 'night' ? 'night' : 'platform';
     mapHandle.map.triggerRepaint();
@@ -425,16 +628,18 @@ async function boot(): Promise<void> {
       clockServiceEl.textContent = `${dayLabel} JST`;
       if (!liveMode) simSliderEl.value = String(Math.floor(parts.secOfDay));
 
-      const liveTotal = activeVehicles.filter((v) => v.source === 'live').length;
-      activeCountEl.textContent = String(activeVehicles.length);
+      const liveTotal = allActiveVehicles.filter((v) => v.source === 'live').length;
+      const delayedTotal = allActiveVehicles.filter((v) => v.delaySec >= DELAY_THRESHOLD_SEC).length;
+      activeCountEl.textContent = String(displayedVehicles.length);
       liveCountEl.textContent = liveMode ? String(liveTotal) : '0';
+      delayedCountEl.textContent = String(delayedTotal);
 
       if (!liveMode) {
         feedStatusEl.textContent = simSpeed === 0 ? '時刻表シミュレーション一時停止' : '時刻表シミュレーション中';
       }
 
       const counts = new Map<string, number>();
-      for (const v of activeVehicles) counts.set(v.line, (counts.get(v.line) ?? 0) + 1);
+      for (const v of displayedVehicles) counts.set(v.line, (counts.get(v.line) ?? 0) + 1);
       for (const [code, el] of lineCountEls.entries()) {
         el.textContent = String(counts.get(code) ?? 0);
       }
@@ -443,7 +648,11 @@ async function boot(): Promise<void> {
         stateBannerEl.hidden = false;
         stateBannerEl.className = 'state-banner is-error';
         stateBannerEl.textContent = `リアルタイム配信へ接続できません（${rtError}）。時刻表ベースで表示しています。`;
-      } else if (activeVehicles.length === 0) {
+      } else if (delayedOnly && displayedVehicles.length === 0) {
+        stateBannerEl.hidden = false;
+        stateBannerEl.className = 'state-banner';
+        stateBannerEl.textContent = '現在3分以上遅れている車両はありません。「遅延のみ」を解除すると全車両を表示します。';
+      } else if (displayedVehicles.length === 0) {
         stateBannerEl.hidden = false;
         stateBannerEl.className = 'state-banner';
         stateBannerEl.textContent =
@@ -452,8 +661,12 @@ async function boot(): Promise<void> {
         stateBannerEl.hidden = true;
       }
 
-      mapHandle.updateHitPoints(activeVehicles);
+      mapHandle.updateHitPoints(displayedVehicles);
       if (selectedId) renderDetail();
+      if (selectedStation && nowMs - lastBoardUpdateMs >= 2000) {
+        lastBoardUpdateMs = nowMs;
+        renderStationBoard(epochMs);
+      }
     }
 
     requestAnimationFrame(frame);
