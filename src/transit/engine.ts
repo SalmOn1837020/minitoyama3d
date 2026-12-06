@@ -54,6 +54,11 @@ export interface ToyamaDataset {
   trips: TransitTrip[];
 }
 
+export interface UpcomingStop {
+  name: string;
+  arrSec: number;
+}
+
 export interface ActiveVehicle {
   id: string;
   tripId: string;
@@ -68,6 +73,7 @@ export interface ActiveVehicle {
   delaySec: number;
   currentStop: string;
   nextStop: string;
+  upcomingStops: UpcomingStop[];
   vehicleLabel: string;
   stopped: boolean;
 }
@@ -180,16 +186,37 @@ function interpolateTrip(
   coords: [number, number][],
   cum: number[],
   stopNames: string[],
-): { lng: number; lat: number; bearing: number; currentStop: string; nextStop: string; stopped: boolean } | null {
+  delaySec: number,
+): {
+  lng: number;
+  lat: number;
+  bearing: number;
+  currentStop: string;
+  nextStop: string;
+  upcomingStops: UpcomingStop[];
+  stopped: boolean;
+} | null {
   const stops = trip.stops;
   if (effectiveSec < stops[0][0] || effectiveSec > stops[stops.length - 1][1]) return null;
+
+  const collectUpcoming = (fromIdx: number): UpcomingStop[] =>
+    stops.slice(fromIdx, fromIdx + 4).map((s) => ({
+      name: stopNames[s[3]] ?? '',
+      arrSec: s[0] + delaySec,
+    }));
 
   for (let i = 0; i < stops.length; i++) {
     const [arr, dep, along, nameIdx] = stops[i];
     if (effectiveSec >= arr && effectiveSec <= dep) {
       const pt = pointAlongShape(coords, cum, along);
       const nextIdx = stops[Math.min(i + 1, stops.length - 1)][3];
-      return { ...pt, currentStop: stopNames[nameIdx] ?? '', nextStop: stopNames[nextIdx] ?? '', stopped: true };
+      return {
+        ...pt,
+        currentStop: stopNames[nameIdx] ?? '',
+        nextStop: stopNames[nextIdx] ?? '',
+        upcomingStops: collectUpcoming(i + 1),
+        stopped: true,
+      };
     }
     if (i < stops.length - 1) {
       const [nextArr, , nextAlong, nextNameIdx] = stops[i + 1];
@@ -202,6 +229,7 @@ function interpolateTrip(
           ...pt,
           currentStop: stopNames[nameIdx] ?? '',
           nextStop: stopNames[nextNameIdx] ?? '',
+          upcomingStops: collectUpcoming(i + 1),
           stopped: false,
         };
       }
@@ -275,12 +303,18 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
 
     let currentStop = dataset.stopNames[trip.stops[0][3]] ?? '';
     let nextStop = dataset.stopNames[trip.stops[trip.stops.length - 1][3]] ?? '';
+    let nextIdx = 1;
     for (let i = 0; i < trip.stops.length; i++) {
       if (trip.stops[i][2] <= snapped.along + 25) {
         currentStop = dataset.stopNames[trip.stops[i][3]] ?? '';
-        nextStop = dataset.stopNames[trip.stops[Math.min(i + 1, trip.stops.length - 1)][3]] ?? '';
+        nextIdx = Math.min(i + 1, trip.stops.length - 1);
+        nextStop = dataset.stopNames[trip.stops[nextIdx][3]] ?? '';
       }
     }
+    const upcomingStops: UpcomingStop[] = trip.stops.slice(nextIdx, nextIdx + 4).map((s) => ({
+      name: dataset.stopNames[s[3]] ?? '',
+      arrSec: s[0] + delaySec,
+    }));
 
     const useSnapped = snapped.distanceMeters < 180;
     results.push({
@@ -297,6 +331,7 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       delaySec,
       currentStop,
       nextStop,
+      upcomingStops,
       vehicleLabel: v.label || v.vehicleId,
       stopped: v.status === 1,
     });
@@ -322,6 +357,7 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       delaySec: 0,
       currentStop: '運行中',
       nextStop: '—',
+      upcomingStops: [],
       vehicleLabel: v.label || v.vehicleId,
       stopped: v.status === 1,
     });
@@ -344,7 +380,7 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
     const cum = shapeIndex.get(trip.shapeId);
     if (!shape || !cum) continue;
 
-    const pos = interpolateTrip(trip, effectiveSec, shape.coords, cum, dataset.stopNames);
+    const pos = interpolateTrip(trip, effectiveSec, shape.coords, cum, dataset.stopNames, delaySec);
     if (!pos) continue;
 
     results.push({
@@ -361,6 +397,7 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       delaySec,
       currentStop: pos.currentStop,
       nextStop: pos.nextStop,
+      upcomingStops: pos.upcomingStops,
       vehicleLabel: '',
       stopped: pos.stopped,
     });

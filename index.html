@@ -54,6 +54,21 @@
             </button>
           </div>
 
+          <div class="seg-group" role="group" aria-label="照明と時間帯表現">
+            <button type="button" data-light="auto" class="seg-btn is-active" aria-pressed="true">
+              自動
+            </button>
+            <button type="button" data-light="day" class="seg-btn" aria-pressed="false">
+              昼
+            </button>
+            <button type="button" data-light="sunset" class="seg-btn" aria-pressed="false">
+              夕
+            </button>
+            <button type="button" data-light="night" class="seg-btn" aria-pressed="false">
+              夜
+            </button>
+          </div>
+
           <button type="button" id="btn-buildings" class="action-btn is-active" aria-pressed="true">
             3D建物
           </button>
@@ -107,6 +122,13 @@
               <span>18:00</span>
               <span>23:30</span>
             </div>
+            <div class="speed-group" role="group" aria-label="再生速度">
+              <button type="button" data-speed="0" class="speed-btn" aria-pressed="false">停止</button>
+              <button type="button" data-speed="1" class="speed-btn" aria-pressed="false">1x</button>
+              <button type="button" data-speed="10" class="speed-btn is-active" aria-pressed="true">10x</button>
+              <button type="button" data-speed="60" class="speed-btn" aria-pressed="false">60x</button>
+              <button type="button" data-speed="300" class="speed-btn" aria-pressed="false">300x</button>
+            </div>
           </section>
 
           <section class="panel-section" aria-label="系統フィルター">
@@ -151,9 +173,21 @@
                 <dd id="detail-source"></dd>
               </div>
             </dl>
+            <table id="detail-upcoming" class="stops-table" hidden aria-label="次の停車駅">
+              <thead>
+                <tr>
+                  <th>次の停車駅</th>
+                  <th>予定時刻</th>
+                </tr>
+              </thead>
+              <tbody id="detail-upcoming-body"></tbody>
+            </table>
             <div class="detail-actions">
               <button type="button" id="btn-follow" class="primary-btn" aria-pressed="false">
-                この車両を追尾
+                俯瞰追尾
+              </button>
+              <button type="button" id="btn-chase" class="secondary-btn" aria-pressed="false">
+                車窓ビュー
               </button>
             </div>
           </section>

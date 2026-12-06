@@ -28,4 +28,28 @@
   --color-line-manyosen: #e11d48;
   --color-line-chitetsu-bus: #6d28d9;
   --color-scrim: oklch(95.5% 0.006 250 / 0.94);
+  --color-bar-bg: oklch(11% 0.014 262);
+  --color-bar-ink: oklch(95.5% 0.006 250);
+  --color-bar-ink-2: oklch(91% 0.009 250);
+  --color-bar-rule: oklch(34% 0.014 262);
+}
+
+/* Wayfind official night colourway */
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --color-paper: oklch(15% 0.012 262);
+  --color-paper-2: oklch(20% 0.014 262);
+  --color-paper-3: oklch(18% 0.013 262);
+  --color-ink: oklch(96% 0.005 250);
+  --color-ink-2: oklch(86% 0.009 250);
+  --color-muted: oklch(72% 0.014 255);
+  --color-rule: oklch(31% 0.014 262);
+  --color-ink-rule: oklch(34% 0.014 262);
+  --color-accent: oklch(52% 0.22 264);
+  --color-focus: oklch(68% 0.18 264);
+  --color-scrim: oklch(15% 0.012 262 / 0.94);
+  --color-bar-bg: oklch(11% 0.014 262);
+  --color-bar-ink: oklch(96% 0.005 250);
+  --color-bar-ink-2: oklch(82% 0.01 255);
+  --color-bar-rule: oklch(34% 0.014 262);
 }

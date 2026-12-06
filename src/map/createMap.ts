@@ -1,4 +1,5 @@
 import maplibregl from 'maplibre-gl';
+import { MapLightingController, type LightingPhase } from './lighting';
 import type { ActiveVehicle, ToyamaDataset } from '../transit/engine';
 
 export type ViewPresetKey = 'prefecture' | 'city' | 'station' | 'takaoka';
@@ -23,6 +24,7 @@ const VEHICLE_HITS_SOURCE_ID = 'vehicle-hits';
 export interface ToyamaMapHandle {
   map: maplibregl.Map;
   setBuildings3dEnabled(enabled: boolean): void;
+  setLighting(phase: LightingPhase): void;
   setLineFilter(visibleLines: Set<string>): void;
   updateHitPoints(vehicles: ActiveVehicle[]): void;
   flyToPreset(key: ViewPresetKey): void;
@@ -297,12 +299,17 @@ export function createToyamaMap(
         if (typeof id === 'string') onSelectVehicle(id);
       });
 
+      const lighting = new MapLightingController(map);
+
       const handle: ToyamaMapHandle = {
         map,
         setBuildings3dEnabled(enabled: boolean) {
           if (map.getLayer(BUILDINGS_3D_LAYER_ID)) {
             map.setLayoutProperty(BUILDINGS_3D_LAYER_ID, 'visibility', enabled ? 'visible' : 'none');
           }
+        },
+        setLighting(phase: LightingPhase) {
+          lighting.apply(phase);
         },
         setLineFilter(visibleLines: Set<string>) {
           const expr: maplibregl.FilterSpecification = ['in', ['get', 'line'], ['literal', [...visibleLines]]];

@@ -10,6 +10,7 @@ import {
   snapToShape,
   type ToyamaDataset,
 } from './engine.ts';
+import { resolveLightingPhase } from '../map/lighting.ts';
 
 const dataset: ToyamaDataset = JSON.parse(
   fs.readFileSync(path.resolve('public/data/toyama.json'), 'utf8'),
@@ -125,4 +126,26 @@ test('all major Toyama railway tracks have high-density OSM curve vertices witho
     assert.ok(s.coords.length >= minPts, `${shapeId} has only ${s.coords.length} pts (expected >= ${minPts})`);
     assert.ok(s.length >= minLen && s.length <= maxLen, `${shapeId} length ${s.length}m out of [${minLen}, ${maxLen}]`);
   }
+});
+
+test('resolveLightingPhase maps Toyama JST hours to dawn, day, sunset, and night and vehicles include upcomingStops', () => {
+  assert.equal(resolveLightingPhase('auto', 6 * 3600), 'dawn');
+  assert.equal(resolveLightingPhase('auto', 12 * 3600), 'day');
+  assert.equal(resolveLightingPhase('auto', 17.5 * 3600), 'sunset');
+  assert.equal(resolveLightingPhase('auto', 21 * 3600), 'night');
+  assert.equal(resolveLightingPhase('night', 12 * 3600), 'night');
+
+  const vehicles = computeActiveVehicles({
+    dataset,
+    shapeIndex,
+    tripById,
+    lineByCode,
+    epochMs: Date.parse('2026-06-08T08:00:00+09:00'),
+    rt: null,
+    liveMode: false,
+    visibleLines: allLines,
+  });
+  const withStops = vehicles.find((v) => v.upcomingStops.length > 0);
+  assert.ok(withStops, 'Expected active vehicles to expose upcomingStops');
+  assert.ok(withStops.upcomingStops.length <= 4);
 });

@@ -1,5 +1,6 @@
 import maplibregl from 'maplibre-gl';
 import * as THREE from 'three';
+import { getSunVector, type LightingPhase } from '../map/lighting';
 import type { ActiveVehicle, VehicleType } from '../transit/engine';
 
 const ORIGIN_LNG = 137.2133;
@@ -232,18 +233,22 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
   private smoothMap = new Map<string, SmoothState>();
   private selectedId: string | null = null;
   private lastFrameMs = performance.now();
+  private ambient: THREE.AmbientLight;
+  private sun: THREE.DirectionalLight;
+  private fill: THREE.DirectionalLight;
+  private lastNightState: boolean | null = null;
 
   constructor() {
     this.originMatrix = new THREE.Matrix4()
       .makeTranslation(this.originMercator.x, this.originMercator.y, this.originMercator.z)
       .scale(new THREE.Vector3(this.meterScale, -this.meterScale, this.meterScale));
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.95);
-    const sun = new THREE.DirectionalLight(0xfff7ed, 1.15);
-    sun.position.set(120, -90, 220);
-    const fill = new THREE.DirectionalLight(0xcbd5e1, 0.5);
-    fill.position.set(-100, 120, 100);
-    this.scene.add(ambient, sun, fill);
+    this.ambient = new THREE.AmbientLight(0xffffff, 0.95);
+    this.sun = new THREE.DirectionalLight(0xfff7ed, 1.15);
+    this.sun.position.set(120, -90, 220);
+    this.fill = new THREE.DirectionalLight(0xcbd5e1, 0.5);
+    this.fill.position.set(-100, 120, 100);
+    this.scene.add(this.ambient, this.sun, this.fill);
   }
 
   setVehicles(vehicles: ActiveVehicle[]): void {
@@ -254,9 +259,56 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
     this.selectedId = id;
   }
 
-  getSmoothedPosition(id: string): { lng: number; lat: number } | null {
+  setLighting(phase: LightingPhase, secOfDay: number): void {
+    const [sx, sy, sz] = getSunVector(phase, secOfDay);
+    this.sun.position.set(sx, sy, sz);
+
+    const isNight = phase === 'night';
+    if (isNight) {
+      this.ambient.color.setHex(0x6c84b5);
+      this.ambient.intensity = 0.65;
+      this.sun.color.setHex(0x93c5fd);
+      this.sun.intensity = 0.7;
+      this.fill.intensity = 0.3;
+    } else if (phase === 'sunset') {
+      this.ambient.color.setHex(0xffe1c7);
+      this.ambient.intensity = 0.85;
+      this.sun.color.setHex(0xff9b54);
+      this.sun.intensity = 1.35;
+      this.fill.intensity = 0.4;
+    } else if (phase === 'dawn') {
+      this.ambient.color.setHex(0xfce7e0);
+      this.ambient.intensity = 0.88;
+      this.sun.color.setHex(0xffc9a3);
+      this.sun.intensity = 1.2;
+      this.fill.intensity = 0.45;
+    } else {
+      this.ambient.color.setHex(0xffffff);
+      this.ambient.intensity = 0.95;
+      this.sun.color.setHex(0xfff7ed);
+      this.sun.intensity = 1.15;
+      this.fill.intensity = 0.5;
+    }
+
+    // Light up warm cabin windows at night (Mini Tokyo 3D night-train glow)
+    if (this.lastNightState !== isNight) {
+      this.lastNightState = isNight;
+      if (isNight) {
+        SHARED.glass.color.setHex(0xffe7a8);
+        SHARED.glass.emissive.setHex(0xffbd4a);
+        SHARED.glass.emissiveIntensity = 0.9;
+      } else {
+        SHARED.glass.color.setHex(0x161b26);
+        SHARED.glass.emissive.setHex(0x000000);
+        SHARED.glass.emissiveIntensity = 0;
+      }
+      SHARED.glass.needsUpdate = true;
+    }
+  }
+
+  getSmoothedState(id: string): { lng: number; lat: number; bearing: number } | null {
     const s = this.smoothMap.get(id);
-    return s ? { lng: s.lng, lat: s.lat } : null;
+    return s ? { lng: s.lng, lat: s.lat, bearing: s.bearing } : null;
   }
 
   onAdd(map: maplibregl.Map, gl: WebGLRenderingContext): void {
