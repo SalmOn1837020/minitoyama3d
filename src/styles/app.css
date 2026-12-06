@@ -370,12 +370,30 @@ body {
   flex-shrink: 0;
 }
 
-.line-swatch[data-line="1"] { background: var(--color-line-1); }
-.line-swatch[data-line="2"] { background: var(--color-line-2); }
-.line-swatch[data-line="3"] { background: var(--color-line-3); }
-.line-swatch[data-line="4"] { background: var(--color-line-4); }
-.line-swatch[data-line="5"] { background: var(--color-line-5); }
-.line-swatch[data-line="6"] { background: var(--color-line-6); }
+.line-swatch[data-line="shinkansen"] { background: var(--color-line-shinkansen); }
+.line-swatch[data-line="ainokaze"] { background: var(--color-line-ainokaze); }
+.line-swatch[data-line="jr_takayama"] { background: var(--color-line-jr-takayama); }
+.line-swatch[data-line="jr_himi"] { background: var(--color-line-jr-himi); }
+.line-swatch[data-line="jr_johana"] { background: var(--color-line-jr-johana); }
+.line-swatch[data-line="chitetsu_rail"] { background: var(--color-line-chitetsu-rail); }
+.line-swatch[data-line="tram_12"] { background: var(--color-line-tram-12); }
+.line-swatch[data-line="tram_3"] { background: var(--color-line-tram-3); }
+.line-swatch[data-line="tram_456"] { background: var(--color-line-tram-456); }
+.line-swatch[data-line="manyosen"] { background: var(--color-line-manyosen); }
+.line-swatch[data-line="chitetsu_bus"] { background: var(--color-line-chitetsu-bus); }
+
+.line-name-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2xs);
+}
+
+.rt-tag {
+  font-size: var(--text-xs);
+  font-weight: 800;
+  color: var(--color-accent);
+  flex-shrink: 0;
+}
 
 .line-info {
   display: flex;

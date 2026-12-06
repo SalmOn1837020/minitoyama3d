@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Mini Toyama 3D: 富山地方鉄道 市内電車リアルタイム3Dマップ</title>
+    <title>Mini Toyama 3D: 富山県 鉄道・路面電車・バス リアルタイム3Dマップ</title>
     <meta
       name="description"
-      content="富山地方鉄道の市内電車をMapLibre GL JSとThree.jsで3D表示するリアルタイム運行マップ。"
+      content="北陸新幹線・あいの風とやま鉄道・JR各線・富山地鉄・万葉線・路線バスを3D表示する富山県公共交通マップ。"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -21,7 +21,7 @@
       <header class="topbar" aria-label="マップ操作バー">
         <div class="topbar-brand">
           <h1 class="brand-title">Mini Toyama 3D</h1>
-          <span class="brand-sub">富山地方鉄道 市内電車</span>
+          <span class="brand-sub">富山県 鉄道・路面電車・バス</span>
         </div>
 
         <div class="topbar-clock" aria-live="polite">
@@ -40,14 +40,17 @@
           </div>
 
           <div class="seg-group" role="group" aria-label="カメラ視点">
-            <button type="button" data-view="tateyama" class="seg-btn is-active" aria-pressed="true">
+            <button type="button" data-view="prefecture" class="seg-btn" aria-pressed="false">
+              富山全域
+            </button>
+            <button type="button" data-view="city" class="seg-btn is-active" aria-pressed="true">
               富山市街
             </button>
             <button type="button" data-view="station" class="seg-btn" aria-pressed="false">
               富山駅
             </button>
-            <button type="button" data-view="iwase" class="seg-btn" aria-pressed="false">
-              岩瀬浜
+            <button type="button" data-view="takaoka" class="seg-btn" aria-pressed="false">
+              高岡・万葉線
             </button>
           </div>
 
@@ -157,8 +160,8 @@
         </aside>
 
         <footer class="map-credits" aria-label="データ出典">
-          <span>交通データ: 富山地方鉄道 GTFS-JP / GTFS-RT (CC0)</span>
-          <span>地図・3D建物: OpenFreeMap / OpenStreetMap</span>
+          <span>交通データ: 富山地方鉄道・万葉線 GTFS-JP/RT (CC0)</span>
+          <span>地図・3D建物・鉄道軌道: OpenFreeMap / OpenStreetMap</span>
         </footer>
       </main>
     </div>

@@ -1,28 +1,39 @@
-import type { RtSnapshot, RtVehicle } from './decodeGtfsRt.ts';
+import type { RtFeedKey, RtSnapshot, RtVehicle } from './decodeGtfsRt.ts';
 
-export interface TramLine {
+export type VehicleType = 'shinkansen' | 'rail' | 'tram' | 'bus';
+
+export interface TransitLine {
   code: string;
   name: string;
   desc: string;
   color: string;
+  vehicleType: VehicleType;
+  feed: RtFeedKey | 'rail';
+  hasRt: boolean;
 }
 
-export interface TramStation {
+export interface TransitStation {
   name: string;
   lng: number;
   lat: number;
+  kind: 'rail' | 'tram';
 }
 
-export interface TramShape {
+export interface TransitShape {
   coords: [number, number][];
   length: number;
 }
 
-export type StopEntry = [arrSec: number, depSec: number, alongMeters: number, stopName: string];
+export interface CalendarRule {
+  days: number[]; // [Sun, Mon, Tue, Wed, Thu, Fri, Sat]
+  add: string[];
+  remove: string[];
+}
 
-export interface TramTrip {
+export type StopEntry = [arrSec: number, depSec: number, alongMeters: number, stopNameIdx: number];
+
+export interface TransitTrip {
   id: string;
-  routeId: string;
   line: string;
   service: string;
   headsign: string;
@@ -32,32 +43,28 @@ export interface TramTrip {
   stops: StopEntry[];
 }
 
-export interface TramDataset {
-  meta: {
-    publisher: string;
-    version: string;
-    startDate: string;
-    endDate: string;
-    builtAt: string;
-  };
-  lines: TramLine[];
-  lineShapes: Record<string, string[]>;
-  stations: TramStation[];
-  shapes: Record<string, TramShape>;
-  holidayDates: string[];
-  trips: TramTrip[];
+export interface ToyamaDataset {
+  meta: { builtAt: string };
+  lines: TransitLine[];
+  stopNames: string[];
+  calendars: Record<string, CalendarRule>;
+  lineTracks: Record<string, [number, number][][]>;
+  stations: TransitStation[];
+  shapes: Record<string, TransitShape>;
+  trips: TransitTrip[];
 }
 
-export interface ActiveTram {
+export interface ActiveVehicle {
   id: string;
   tripId: string;
   line: string;
+  vehicleType: VehicleType;
   color: string;
   headsign: string;
   lng: number;
   lat: number;
   bearing: number;
-  source: 'live' | 'schedule';
+  source: 'live' | 'gtfs-schedule' | 'rail-schedule';
   delaySec: number;
   currentStop: string;
   nextStop: string;
@@ -68,8 +75,7 @@ export interface ActiveTram {
 const METERS_PER_LAT = 110970;
 const METERS_PER_LNG = 111320 * Math.cos((36.7 * Math.PI) / 180);
 
-// Precompute cumulative distances along each shape once
-export function buildShapeIndex(shapes: Record<string, TramShape>): Map<string, number[]> {
+export function buildShapeIndex(shapes: Record<string, TransitShape>): Map<string, number[]> {
   const index = new Map<string, number[]>();
   for (const [id, shape] of Object.entries(shapes)) {
     const cum: number[] = [0];
@@ -92,7 +98,7 @@ export function pointAlongShape(
   const total = cum[cum.length - 1] || 0;
   const target = Math.max(0, Math.min(total, alongMeters));
   let lo = 0;
-  let hi = cum.length - 2;
+  let hi = Math.max(0, cum.length - 2);
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (cum[mid + 1] < target) lo = mid + 1;
@@ -155,59 +161,84 @@ export function getJstParts(epochMs: number): {
   };
 }
 
-export function resolveServiceId(epochMs: number, holidays: Set<string>): '平日' | '土日祝' {
+export function isServiceActive(rule: CalendarRule | undefined, ymd: string, dayOfWeek: number): boolean {
+  if (!rule) return false;
+  if (rule.remove.includes(ymd)) return false;
+  if (rule.add.includes(ymd)) return true;
+  return rule.days[dayOfWeek] === 1;
+}
+
+export function getDayLabelJst(epochMs: number, calendars: Record<string, CalendarRule>): string {
   const { ymd, dayOfWeek } = getJstParts(epochMs);
-  if (dayOfWeek === 0 || dayOfWeek === 6 || holidays.has(ymd)) return '土日祝';
-  return '平日';
+  if (isServiceActive(calendars['tram:平日'], ymd, dayOfWeek)) return '平日';
+  return dayOfWeek === 6 ? '土曜' : '土日祝';
 }
 
 function interpolateTrip(
-  trip: TramTrip,
+  trip: TransitTrip,
   effectiveSec: number,
   coords: [number, number][],
   cum: number[],
+  stopNames: string[],
 ): { lng: number; lat: number; bearing: number; currentStop: string; nextStop: string; stopped: boolean } | null {
   const stops = trip.stops;
   if (effectiveSec < stops[0][0] || effectiveSec > stops[stops.length - 1][1]) return null;
 
   for (let i = 0; i < stops.length; i++) {
-    const [arr, dep, along, name] = stops[i];
+    const [arr, dep, along, nameIdx] = stops[i];
     if (effectiveSec >= arr && effectiveSec <= dep) {
       const pt = pointAlongShape(coords, cum, along);
-      const next = stops[Math.min(i + 1, stops.length - 1)][3];
-      return { ...pt, currentStop: name, nextStop: next, stopped: true };
+      const nextIdx = stops[Math.min(i + 1, stops.length - 1)][3];
+      return { ...pt, currentStop: stopNames[nameIdx] ?? '', nextStop: stopNames[nextIdx] ?? '', stopped: true };
     }
     if (i < stops.length - 1) {
-      const [nextArr, , nextAlong, nextName] = stops[i + 1];
+      const [nextArr, , nextAlong, nextNameIdx] = stops[i + 1];
       if (effectiveSec > dep && effectiveSec < nextArr) {
         const ratio = nextArr > dep ? (effectiveSec - dep) / (nextArr - dep) : 0;
-        // Ease slightly near stops for natural tram acceleration/deceleration
         const eased = ratio < 0.5 ? 2 * ratio * ratio : 1 - Math.pow(-2 * ratio + 2, 2) / 2;
         const pos = along + (nextAlong - along) * (0.7 * ratio + 0.3 * eased);
         const pt = pointAlongShape(coords, cum, pos);
-        return { ...pt, currentStop: name, nextStop: nextName, stopped: false };
+        return {
+          ...pt,
+          currentStop: stopNames[nameIdx] ?? '',
+          nextStop: stopNames[nextNameIdx] ?? '',
+          stopped: false,
+        };
       }
     }
   }
   return null;
 }
 
+function fallbackLineForOrphan(v: RtVehicle): string {
+  if (v.feed === 'manyosen') return 'manyosen';
+  if (v.feed === 'bus') return 'chitetsu_bus';
+  const m = v.routeId.match(/\(300(\d)-/);
+  const n = m ? m[1] : '1';
+  if (n === '3') return 'tram_3';
+  if (n === '4' || n === '5' || n === '6') return 'tram_456';
+  return 'tram_12';
+}
+
 export interface ComputeParams {
-  dataset: TramDataset;
+  dataset: ToyamaDataset;
   shapeIndex: Map<string, number[]>;
-  holidays: Set<string>;
-  tripById: Map<string, TramTrip>;
-  lineColorByCode: Map<string, string>;
+  tripById: Map<string, TransitTrip>;
+  lineByCode: Map<string, TransitLine>;
   epochMs: number;
   rt: RtSnapshot | null;
   liveMode: boolean;
   visibleLines: Set<string>;
 }
 
-export function computeActiveTrams(params: ComputeParams): ActiveTram[] {
-  const { dataset, shapeIndex, holidays, tripById, lineColorByCode, epochMs, rt, liveMode, visibleLines } = params;
-  const serviceId = resolveServiceId(epochMs, holidays);
-  const { secOfDay } = getJstParts(epochMs);
+export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
+  const { dataset, shapeIndex, tripById, lineByCode, epochMs, rt, liveMode, visibleLines } = params;
+  const { ymd, dayOfWeek, secOfDay } = getJstParts(epochMs);
+
+  const activeServices = new Set<string>();
+  for (const [key, rule] of Object.entries(dataset.calendars)) {
+    if (isServiceActive(rule, ymd, dayOfWeek)) activeServices.add(key);
+  }
 
   const delayByTrip = new Map<string, number>();
   const liveByTrip = new Map<string, RtVehicle>();
@@ -215,7 +246,7 @@ export function computeActiveTrams(params: ComputeParams): ActiveTram[] {
 
   if (liveMode && rt) {
     for (const tu of rt.tripUpdates) {
-      delayByTrip.set(tu.tripId, tu.delay);
+      if (tu.tripId) delayByTrip.set(tu.tripId, tu.delay);
     }
     for (const v of rt.vehicles) {
       if (v.tripId && tripById.has(v.tripId)) {
@@ -226,37 +257,38 @@ export function computeActiveTrams(params: ComputeParams): ActiveTram[] {
     }
   }
 
-  const results: ActiveTram[] = [];
+  const results: ActiveVehicle[] = [];
   const handledTrips = new Set<string>();
 
-  // 1. Live GTFS-RT vehicles matched to a known trip: snap to track shape for exact heading
+  // 1. Live GTFS-RT vehicles matched to a known trip (Toyama Tram, Manyosen, Chitetsu Bus)
   for (const [tripId, v] of liveByTrip.entries()) {
     const trip = tripById.get(tripId);
     if (!trip || !visibleLines.has(trip.line)) continue;
+    const lineMeta = lineByCode.get(trip.line);
     const shape = dataset.shapes[trip.shapeId];
     const cum = shapeIndex.get(trip.shapeId);
-    if (!shape || !cum) continue;
+    if (!lineMeta || !shape || !cum) continue;
 
     handledTrips.add(tripId);
     const snapped = snapToShape(shape.coords, cum, v.lng, v.lat);
     const delaySec = delayByTrip.get(tripId) ?? 0;
 
-    // Infer surrounding stop names from snapped along-track distance
-    let currentStop = trip.stops[0][3];
-    let nextStop = trip.stops[trip.stops.length - 1][3];
+    let currentStop = dataset.stopNames[trip.stops[0][3]] ?? '';
+    let nextStop = dataset.stopNames[trip.stops[trip.stops.length - 1][3]] ?? '';
     for (let i = 0; i < trip.stops.length; i++) {
-      if (trip.stops[i][2] <= snapped.along + 15) {
-        currentStop = trip.stops[i][3];
-        nextStop = trip.stops[Math.min(i + 1, trip.stops.length - 1)][3];
+      if (trip.stops[i][2] <= snapped.along + 25) {
+        currentStop = dataset.stopNames[trip.stops[i][3]] ?? '';
+        nextStop = dataset.stopNames[trip.stops[Math.min(i + 1, trip.stops.length - 1)][3]] ?? '';
       }
     }
 
-    const useSnapped = snapped.distanceMeters < 150;
+    const useSnapped = snapped.distanceMeters < 180;
     results.push({
-      id: v.vehicleId || tripId,
+      id: v.id || tripId,
       tripId,
       line: trip.line,
-      color: lineColorByCode.get(trip.line) ?? '#1b66c9',
+      vehicleType: lineMeta.vehicleType,
+      color: lineMeta.color,
       headsign: trip.headsign,
       lng: useSnapped ? snapped.lng : v.lng,
       lat: useSnapped ? snapped.lat : v.lat,
@@ -270,17 +302,19 @@ export function computeActiveTrams(params: ComputeParams): ActiveTram[] {
     });
   }
 
-  // 2. Any live vehicle whose tripId isn't in static trips (e.g., extra service)
+  // 2. Live vehicles whose tripId wasn't found in static GTFS
   for (const v of orphanLive) {
-    const m = v.routeId.match(/\(300(\d)-/);
-    const line = m ? (m[1] === '8' ? '2' : m[1]) : '1';
-    if (!visibleLines.has(line)) continue;
+    const lineCode = fallbackLineForOrphan(v);
+    if (!visibleLines.has(lineCode)) continue;
+    const lineMeta = lineByCode.get(lineCode);
+    if (!lineMeta) continue;
     results.push({
-      id: v.vehicleId || v.id,
+      id: v.id,
       tripId: v.tripId || v.id,
-      line,
-      color: lineColorByCode.get(line) ?? '#1b66c9',
-      headsign: v.routeId || `${line}系統`,
+      line: lineCode,
+      vehicleType: lineMeta.vehicleType,
+      color: lineMeta.color,
+      headsign: v.routeId || lineMeta.name,
       lng: v.lng,
       lat: v.lat,
       bearing: v.bearing ?? 0,
@@ -293,11 +327,14 @@ export function computeActiveTrams(params: ComputeParams): ActiveTram[] {
     });
   }
 
-  // 3. Scheduled trips (when in timetable mode, or filling trips not currently reported in GPS feed)
+  // 3. Timetable interpolation for scheduled GTFS feeds and Toyama railway lines
   for (const trip of dataset.trips) {
-    if (trip.service !== serviceId) continue;
+    if (!activeServices.has(trip.service)) continue;
     if (!visibleLines.has(trip.line)) continue;
     if (handledTrips.has(trip.id)) continue;
+
+    const lineMeta = lineByCode.get(trip.line);
+    if (!lineMeta) continue;
 
     const delaySec = liveMode ? (delayByTrip.get(trip.id) ?? 0) : 0;
     const effectiveSec = secOfDay - delaySec;
@@ -307,19 +344,20 @@ export function computeActiveTrams(params: ComputeParams): ActiveTram[] {
     const cum = shapeIndex.get(trip.shapeId);
     if (!shape || !cum) continue;
 
-    const pos = interpolateTrip(trip, effectiveSec, shape.coords, cum);
+    const pos = interpolateTrip(trip, effectiveSec, shape.coords, cum, dataset.stopNames);
     if (!pos) continue;
 
     results.push({
       id: trip.id,
       tripId: trip.id,
       line: trip.line,
-      color: lineColorByCode.get(trip.line) ?? '#1b66c9',
+      vehicleType: lineMeta.vehicleType,
+      color: lineMeta.color,
       headsign: trip.headsign,
       lng: pos.lng,
       lat: pos.lat,
       bearing: pos.bearing,
-      source: 'schedule',
+      source: lineMeta.feed === 'rail' ? 'rail-schedule' : 'gtfs-schedule',
       delaySec,
       currentStop: pos.currentStop,
       nextStop: pos.nextStop,

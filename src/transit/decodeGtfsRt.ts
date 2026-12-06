@@ -1,7 +1,10 @@
 import Pbf from 'pbf';
 
+export type RtFeedKey = 'tram' | 'manyosen' | 'bus';
+
 export interface RtVehicle {
   id: string;
+  feed?: RtFeedKey;
   tripId: string;
   routeId: string;
   vehicleId: string;
@@ -17,6 +20,7 @@ export interface RtVehicle {
 }
 
 export interface RtTripUpdate {
+  feed?: RtFeedKey;
   tripId: string;
   routeId: string;
   delay: number;
@@ -28,6 +32,7 @@ export interface RtSnapshot {
   feedTimestamp: number;
   vehicles: RtVehicle[];
   tripUpdates: RtTripUpdate[];
+  feedCounts?: Partial<Record<RtFeedKey, number>>;
 }
 
 interface TripDesc {

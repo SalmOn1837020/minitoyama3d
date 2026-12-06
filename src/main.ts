@@ -4,11 +4,11 @@ import { TramLayer } from './render/TramLayer';
 import type { RtSnapshot } from './transit/decodeGtfsRt';
 import {
   buildShapeIndex,
-  computeActiveTrams,
+  computeActiveVehicles,
+  getDayLabelJst,
   getJstParts,
-  resolveServiceId,
-  type ActiveTram,
-  type TramDataset,
+  type ActiveVehicle,
+  type ToyamaDataset,
 } from './transit/engine';
 
 const POLL_MS = 15_000;
@@ -26,6 +26,11 @@ function getEl<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing element #${id}`);
   return el as T;
+}
+
+function parseViewParam(raw: string | null): ViewPresetKey {
+  if (raw === 'prefecture' || raw === 'city' || raw === 'station' || raw === 'takaoka') return raw;
+  return 'city';
 }
 
 async function boot(): Promise<void> {
@@ -55,43 +60,37 @@ async function boot(): Promise<void> {
   const btnCloseDetail = getEl<HTMLButtonElement>('btn-close-detail');
   const viewButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-view]')];
 
-  // Read initial mode/view from URL
   const params = new URLSearchParams(window.location.search);
   let liveMode = params.get('mode') !== 'rush';
-  const viewParam = params.get('view');
-  let activeView: ViewPresetKey =
-    viewParam === 'station' || viewParam === 'iwase' ? viewParam : 'tateyama';
+  let activeView: ViewPresetKey = parseViewParam(params.get('view'));
   let buildings3dEnabled = true;
 
-  // Simulated base: weekday morning 08:00 JST for rush simulation
   let simEpochMs = Date.parse('2026-06-08T08:00:00+09:00');
   let lastTickMs = performance.now();
 
-  let dataset: TramDataset;
+  let dataset: ToyamaDataset;
   try {
-    const res = await fetch('/data/tram.json');
+    const res = await fetch('/data/toyama.json');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    dataset = (await res.json()) as TramDataset;
+    dataset = (await res.json()) as ToyamaDataset;
   } catch (err) {
     feedStatusEl.textContent = '路線データの読み込みに失敗しました';
     stateBannerEl.hidden = false;
     stateBannerEl.className = 'state-banner is-error';
-    stateBannerEl.textContent = `tram.jsonを取得できませんでした（${err instanceof Error ? err.message : '不明なエラー'}）。npm run data:build を確認してください。`;
+    stateBannerEl.textContent = `toyama.jsonを取得できませんでした（${err instanceof Error ? err.message : '不明なエラー'}）。npm run data:build を確認してください。`;
     return;
   }
 
   const shapeIndex = buildShapeIndex(dataset.shapes);
-  const holidays = new Set(dataset.holidayDates);
   const tripById = new Map(dataset.trips.map((t) => [t.id, t]));
-  const lineColorByCode = new Map(dataset.lines.map((l) => [l.code, l.color]));
-  const lineNameByCode = new Map(dataset.lines.map((l) => [l.code, l.name]));
+  const lineByCode = new Map(dataset.lines.map((l) => [l.code, l]));
   const visibleLines = new Set(dataset.lines.map((l) => l.code));
 
   let rtSnapshot: RtSnapshot | null = null;
   let rtError: string | null = null;
-  let selectedTramId: string | null = null;
+  let selectedId: string | null = null;
   let followSelected = false;
-  let activeTrams: ActiveTram[] = [];
+  let activeVehicles: ActiveVehicle[] = [];
 
   // Render line filter rows
   const lineCountEls = new Map<string, HTMLSpanElement>();
@@ -102,10 +101,14 @@ async function boot(): Promise<void> {
     btn.type = 'button';
     btn.className = 'line-row';
     btn.setAttribute('aria-pressed', 'true');
+    const rtBadge = line.hasRt ? '<span class="rt-tag">live</span>' : '';
     btn.innerHTML = `
       <span class="line-swatch" data-line="${line.code}"></span>
       <span class="line-info">
-        <span class="line-name">${line.name}</span>
+        <span class="line-name-row">
+          <span class="line-name">${line.name}</span>
+          ${rtBadge}
+        </span>
         <span class="line-desc">${line.desc}</span>
       </span>
       <span class="num line-count">0</span>
@@ -116,13 +119,13 @@ async function boot(): Promise<void> {
     lineListEl.appendChild(btn);
   }
 
-  const tramLayer = new TramLayer();
-  const mapHandle = await createToyamaMap(mapEl, dataset, activeView, (tramId) => {
-    selectedTramId = tramId;
-    tramLayer.setSelected(tramId);
+  const vehicleLayer = new TramLayer();
+  const mapHandle = await createToyamaMap(mapEl, dataset, activeView, (vehicleId) => {
+    selectedId = vehicleId;
+    vehicleLayer.setSelected(vehicleId);
     renderDetail();
   });
-  mapHandle.map.addLayer(tramLayer);
+  mapHandle.map.addLayer(vehicleLayer);
 
   function syncUrl(): void {
     const u = new URL(window.location.href);
@@ -148,8 +151,8 @@ async function boot(): Promise<void> {
   }
 
   function renderDetail(): void {
-    const tram = activeTrams.find((t) => t.id === selectedTramId);
-    if (!tram) {
+    const v = activeVehicles.find((item) => item.id === selectedId);
+    if (!v) {
       detailEl.hidden = true;
       followSelected = false;
       btnFollow.classList.remove('is-active');
@@ -157,23 +160,27 @@ async function boot(): Promise<void> {
       return;
     }
     detailEl.hidden = false;
-    detailSwatchEl.dataset.line = tram.line;
-    detailTitleEl.textContent = lineNameByCode.get(tram.line) ?? `${tram.line}系統`;
-    detailHeadsignEl.textContent = tram.headsign;
-    detailStopsEl.textContent = tram.stopped
-      ? `${tram.currentStop} 停車中`
-      : `${tram.currentStop} → ${tram.nextStop}`;
+    detailSwatchEl.dataset.line = v.line;
+    detailTitleEl.textContent = lineByCode.get(v.line)?.name ?? v.line;
+    detailHeadsignEl.textContent = v.headsign;
+    detailStopsEl.textContent = v.stopped
+      ? `${v.currentStop} 停車中`
+      : `${v.currentStop} → ${v.nextStop}`;
 
-    if (tram.delaySec >= 60) {
-      const min = Math.round(tram.delaySec / 60);
+    if (v.delaySec >= 60) {
+      const min = Math.round(v.delaySec / 60);
       detailDelayEl.innerHTML = `<span class="delay-badge">+${min}分遅れ</span>`;
     } else {
       detailDelayEl.textContent = '定刻どおり';
     }
-    detailSourceEl.textContent =
-      tram.source === 'live'
-        ? `GTFS-RT GPS（${tram.vehicleLabel || '車両位置'}）`
-        : '時刻表補間（GTFS-JP）';
+
+    if (v.source === 'live') {
+      detailSourceEl.textContent = `GTFS-RT GPS（${v.vehicleLabel || 'リアルタイム'}）`;
+    } else if (v.source === 'gtfs-schedule') {
+      detailSourceEl.textContent = '時刻表補間（GTFS-JP）';
+    } else {
+      detailSourceEl.textContent = '運行ダイヤ推計（OSM軌道）';
+    }
   }
 
   async function pollGtfsRt(): Promise<void> {
@@ -193,7 +200,6 @@ async function boot(): Promise<void> {
     }
   }
 
-  // Event wiring
   btnLive.addEventListener('click', () => {
     liveMode = true;
     updateModeUi();
@@ -263,16 +269,16 @@ async function boot(): Promise<void> {
   });
 
   btnFollow.addEventListener('click', () => {
-    if (!selectedTramId) return;
+    if (!selectedId) return;
     followSelected = !followSelected;
     btnFollow.classList.toggle('is-active', followSelected);
     btnFollow.setAttribute('aria-pressed', String(followSelected));
   });
 
   btnCloseDetail.addEventListener('click', () => {
-    selectedTramId = null;
+    selectedId = null;
     followSelected = false;
-    tramLayer.setSelected(null);
+    vehicleLayer.setSelected(null);
     detailEl.hidden = true;
   });
 
@@ -281,7 +287,6 @@ async function boot(): Promise<void> {
   void pollGtfsRt();
   window.setInterval(() => void pollGtfsRt(), POLL_MS);
 
-  // Main 60fps simulation & render loop
   let lastUiUpdateMs = 0;
   function frame(nowMs: number): void {
     const dtSec = Math.min(0.2, Math.max(0, (nowMs - lastTickMs) / 1000));
@@ -296,39 +301,37 @@ async function boot(): Promise<void> {
     }
 
     const epochMs = liveMode ? Date.now() : simEpochMs;
-    activeTrams = computeActiveTrams({
+    activeVehicles = computeActiveVehicles({
       dataset,
       shapeIndex,
-      holidays,
       tripById,
-      lineColorByCode,
+      lineByCode,
       epochMs,
       rt: rtSnapshot,
       liveMode,
       visibleLines,
     });
 
-    tramLayer.setTrams(activeTrams);
+    vehicleLayer.setVehicles(activeVehicles);
     mapHandle.map.triggerRepaint();
 
-    if (followSelected && selectedTramId) {
-      const pos = tramLayer.getSmoothedPosition(selectedTramId);
+    if (followSelected && selectedId) {
+      const pos = vehicleLayer.getSmoothedPosition(selectedId);
       if (pos) {
         mapHandle.map.easeTo({ center: [pos.lng, pos.lat], duration: 180 });
       }
     }
 
-    // Throttle DOM & GeoJSON hit-layer updates to 4Hz so CPU stays cool
     if (nowMs - lastUiUpdateMs >= 250) {
       lastUiUpdateMs = nowMs;
       const parts = getJstParts(epochMs);
-      const service = resolveServiceId(epochMs, holidays);
+      const dayLabel = getDayLabelJst(epochMs, dataset.calendars);
       clockTimeEl.textContent = formatClock(parts.secOfDay);
-      clockServiceEl.textContent = `${service} JST`;
+      clockServiceEl.textContent = `${dayLabel} JST`;
       if (!liveMode) simSliderEl.value = String(Math.floor(parts.secOfDay));
 
-      const liveTotal = activeTrams.filter((t) => t.source === 'live').length;
-      activeCountEl.textContent = String(activeTrams.length);
+      const liveTotal = activeVehicles.filter((v) => v.source === 'live').length;
+      activeCountEl.textContent = String(activeVehicles.length);
       liveCountEl.textContent = liveMode ? String(liveTotal) : '0';
 
       if (!liveMode) {
@@ -336,17 +339,16 @@ async function boot(): Promise<void> {
       }
 
       const counts = new Map<string, number>();
-      for (const t of activeTrams) counts.set(t.line, (counts.get(t.line) ?? 0) + 1);
+      for (const v of activeVehicles) counts.set(v.line, (counts.get(v.line) ?? 0) + 1);
       for (const [code, el] of lineCountEls.entries()) {
         el.textContent = String(counts.get(code) ?? 0);
       }
 
-      // Empty / error banner states
       if (liveMode && rtError) {
         stateBannerEl.hidden = false;
         stateBannerEl.className = 'state-banner is-error';
         stateBannerEl.textContent = `リアルタイム配信へ接続できません（${rtError}）。時刻表ベースで表示しています。`;
-      } else if (activeTrams.length === 0) {
+      } else if (activeVehicles.length === 0) {
         stateBannerEl.hidden = false;
         stateBannerEl.className = 'state-banner';
         stateBannerEl.textContent =
@@ -355,8 +357,8 @@ async function boot(): Promise<void> {
         stateBannerEl.hidden = true;
       }
 
-      mapHandle.updateHitPoints(activeTrams);
-      if (selectedTramId) renderDetail();
+      mapHandle.updateHitPoints(activeVehicles);
+      if (selectedId) renderDetail();
     }
 
     requestAnimationFrame(frame);

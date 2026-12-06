@@ -16,11 +16,16 @@
   --radius-card: 0; --radius-pill: 999px; --rule-hair: 1px; --rule-bar: 2px;
   --shadow-card: 0 24px 40px -24px oklch(8% 0.01 260 / 0.6);
   --tracking-display: -0.03em; --display-weight: 800;
-  --color-line-1: #d9383a;
-  --color-line-2: #1b66c9;
-  --color-line-3: #1f8a5b;
-  --color-line-4: #d97706;
-  --color-line-5: #7c3aed;
-  --color-line-6: #0e7490;
+  --color-line-shinkansen: #004b93;
+  --color-line-ainokaze: #00a0e9;
+  --color-line-jr-takayama: #9a4a12;
+  --color-line-jr-himi: #d97706;
+  --color-line-jr-johana: #15803d;
+  --color-line-chitetsu-rail: #c0392b;
+  --color-line-tram-12: #1b66c9;
+  --color-line-tram-3: #1f8a5b;
+  --color-line-tram-456: #0e7490;
+  --color-line-manyosen: #e11d48;
+  --color-line-chitetsu-bus: #6d28d9;
   --color-scrim: oklch(95.5% 0.006 250 / 0.94);
 }

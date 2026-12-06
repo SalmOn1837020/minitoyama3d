@@ -1,6 +1,6 @@
 import maplibregl from 'maplibre-gl';
 import * as THREE from 'three';
-import type { ActiveTram } from '../transit/engine';
+import type { ActiveVehicle, VehicleType } from '../transit/engine';
 
 const ORIGIN_LNG = 137.2133;
 const ORIGIN_LAT = 36.7016;
@@ -10,7 +10,7 @@ interface SmoothState {
   lat: number;
   bearing: number;
   line: string;
-  color: string;
+  vehicleType: VehicleType;
   mesh: THREE.Group;
   ring: THREE.Mesh;
 }
@@ -21,83 +21,201 @@ function lerpAngleDeg(from: number, to: number, t: number): number {
   return (from + diff * t + 360) % 360;
 }
 
-// Toyama low-floor 2-car articulated tram (Centram / Portram silhouette), oriented along +Y (North)
-function buildTramMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh } {
-  const group = new THREE.Group();
+const SHARED = {
+  roof: new THREE.MeshStandardMaterial({ color: 0xe9eef4, roughness: 0.52, metalness: 0.1 }),
+  silver: new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.36, metalness: 0.3 }),
+  ivory: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.15 }),
+  w7Blue: new THREE.MeshStandardMaterial({ color: 0x004b93, roughness: 0.35, metalness: 0.2 }),
+  w7Copper: new THREE.MeshStandardMaterial({ color: 0xb87333, roughness: 0.35, metalness: 0.45 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x161b26, roughness: 0.18, metalness: 0.65 }),
+  head: new THREE.MeshBasicMaterial({ color: 0xffefc2 }),
+  tail: new THREE.MeshBasicMaterial({ color: 0xe11d48 }),
+  panto: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 }),
+  ring: new THREE.MeshBasicMaterial({ color: 0x2563eb, side: THREE.DoubleSide }),
+};
 
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(colorHex),
-    roughness: 0.42,
-    metalness: 0.15,
-  });
-  const roofMat = new THREE.MeshStandardMaterial({
-    color: 0xe9eef4,
-    roughness: 0.55,
-    metalness: 0.1,
-  });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x161b26,
-    roughness: 0.18,
-    metalness: 0.65,
-  });
-  const headMat = new THREE.MeshBasicMaterial({ color: 0xffefc2 });
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
-  const pantographMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
-
-  const carWidth = 2.6;
-  const carLength = 8.4;
-  const carHeight = 3.1;
-
-  for (const offsetY of [-4.6, 4.6]) {
-    // Lower line-colored body
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(carWidth, carLength, 1.35), bodyMat);
-    lower.position.set(0, offsetY, 0.95);
-    group.add(lower);
-
-    // Panoramic window band
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(carWidth + 0.04, carLength - 0.2, 1.15), glassMat);
-    glass.position.set(0, offsetY, 2.2);
-    group.add(glass);
-
-    // Roof cap
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(carWidth - 0.15, carLength - 0.1, 0.38), roofMat);
-    roof.position.set(0, offsetY, carHeight - 0.12);
-    group.add(roof);
+const colorMatCache = new Map<string, THREE.MeshStandardMaterial>();
+function getBodyMat(hex: string): THREE.MeshStandardMaterial {
+  let mat = colorMatCache.get(hex);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: 0.4, metalness: 0.15 });
+    colorMatCache.set(hex, mat);
   }
+  return mat;
+}
 
-  // Articulated gangway joint in the middle
-  const joint = new THREE.Mesh(new THREE.BoxGeometry(carWidth - 0.45, 1.1, 2.55), glassMat);
-  joint.position.set(0, 0, 1.6);
-  group.add(joint);
-
-  // Roof AC & pantograph bar
-  const ac = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.2, 0.42), pantographMat);
-  ac.position.set(0, 3.2, carHeight + 0.25);
-  group.add(ac);
-
-  // Front headlights (+Y) and rear taillights (-Y)
-  const frontLight = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 0.35), headMat);
-  frontLight.position.set(0, 8.86, 1.05);
-  group.add(frontLight);
-
-  const rearLight = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 0.35), tailMat);
-  rearLight.position.set(0, -8.86, 1.05);
-  group.add(rearLight);
-
-  // Selection ring hidden unless active
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(6.8, 8.6, 24),
-    new THREE.MeshBasicMaterial({ color: 0x2563eb, side: THREE.DoubleSide }),
-  );
+function addSelectionRing(group: THREE.Group, inner: number, outer: number): THREE.Mesh {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 24), SHARED.ring);
   ring.position.set(0, 0, 0.35);
   ring.visible = false;
   group.add(ring);
+  return ring;
+}
 
-  return { group, ring };
+// Hokuriku Shinkansen W7/E7: streamlined ivory body, cobalt roof, copper stripe, tapered nose cones
+function buildShinkansenMesh(): { group: THREE.Group; ring: THREE.Mesh } {
+  const group = new THREE.Group();
+  const w = 3.4;
+  const bodyLen = 30;
+
+  const lower = new THREE.Mesh(new THREE.BoxGeometry(w, bodyLen, 1.8), SHARED.ivory);
+  lower.position.set(0, 0, 1.15);
+  group.add(lower);
+
+  const copper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, bodyLen + 0.2, 0.32), SHARED.w7Copper);
+  copper.position.set(0, 0, 1.95);
+  group.add(copper);
+
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, bodyLen - 0.6, 0.8), SHARED.glass);
+  glass.position.set(0, 0, 2.45);
+  group.add(glass);
+
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(w - 0.2, bodyLen, 0.72), SHARED.w7Blue);
+  roof.position.set(0, 0, 3.15);
+  group.add(roof);
+
+  // Aerodynamic nose cones at front (+Y) and rear (-Y)
+  const noseGeo = new THREE.ConeGeometry(w * 0.52, 6.2, 4);
+  noseGeo.rotateY(Math.PI / 4);
+  const frontNose = new THREE.Mesh(noseGeo, SHARED.ivory);
+  frontNose.position.set(0, bodyLen / 2 + 3.0, 1.55);
+  group.add(frontNose);
+
+  const rearNose = new THREE.Mesh(noseGeo, SHARED.ivory);
+  rearNose.rotation.z = Math.PI;
+  rearNose.position.set(0, -(bodyLen / 2 + 3.0), 1.55);
+  group.add(rearNose);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.35, 0.4), SHARED.head);
+  head.position.set(0, bodyLen / 2 + 4.4, 1.35);
+  group.add(head);
+
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.35, 0.4), SHARED.tail);
+  tail.position.set(0, -(bodyLen / 2 + 4.4), 1.35);
+  group.add(tail);
+
+  return { group, ring: addSelectionRing(group, 14, 17.5) };
+}
+
+// Regional 3-car train (Ainokaze 521 series, JR Takayama/Himi/Johana, Chitetsu Railway)
+function buildRailMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh } {
+  const group = new THREE.Group();
+  const stripeMat = getBodyMat(colorHex);
+  const w = 2.95;
+  const carLen = 9.4;
+
+  for (const offsetY of [-10.0, 0, 10.0]) {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, carLen, 1.5), SHARED.silver);
+    body.position.set(0, offsetY, 1.0);
+    group.add(body);
+
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, carLen + 0.02, 0.55), stripeMat);
+    stripe.position.set(0, offsetY, 1.25);
+    group.add(stripe);
+
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, carLen - 0.3, 1.05), SHARED.glass);
+    glass.position.set(0, offsetY, 2.25);
+    group.add(glass);
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(w - 0.16, carLen - 0.1, 0.45), SHARED.roof);
+    roof.position.set(0, offsetY, 3.0);
+    group.add(roof);
+  }
+
+  const ac = new THREE.Mesh(new THREE.BoxGeometry(1.6, 5.2, 0.42), SHARED.panto);
+  ac.position.set(0, 0, 3.4);
+  group.add(ac);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.28, 0.38), SHARED.head);
+  head.position.set(0, 14.8, 1.15);
+  group.add(head);
+
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.28, 0.38), SHARED.tail);
+  tail.position.set(0, -14.8, 1.15);
+  group.add(tail);
+
+  return { group, ring: addSelectionRing(group, 11.5, 14.5) };
+}
+
+// Toyama low-floor 2-car articulated tram (Centram / Portram / Manyosen Aitram)
+function buildTramMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh } {
+  const group = new THREE.Group();
+  const bodyMat = getBodyMat(colorHex);
+  const w = 2.6;
+  const carLen = 8.4;
+
+  for (const offsetY of [-4.6, 4.6]) {
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(w, carLen, 1.35), bodyMat);
+    lower.position.set(0, offsetY, 0.95);
+    group.add(lower);
+
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, carLen - 0.2, 1.15), SHARED.glass);
+    glass.position.set(0, offsetY, 2.2);
+    group.add(glass);
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(w - 0.15, carLen - 0.1, 0.38), SHARED.roof);
+    roof.position.set(0, offsetY, 2.98);
+    group.add(roof);
+  }
+
+  const joint = new THREE.Mesh(new THREE.BoxGeometry(w - 0.45, 1.1, 2.55), SHARED.glass);
+  joint.position.set(0, 0, 1.6);
+  group.add(joint);
+
+  const ac = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.2, 0.42), SHARED.panto);
+  ac.position.set(0, 3.2, 3.35);
+  group.add(ac);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 0.35), SHARED.head);
+  head.position.set(0, 8.86, 1.05);
+  group.add(head);
+
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 0.35), SHARED.tail);
+  tail.position.set(0, -8.86, 1.05);
+  group.add(tail);
+
+  return { group, ring: addSelectionRing(group, 6.8, 8.8) };
+}
+
+// Toyama Chitetsu transit bus (compact single-deck silhouette)
+function buildBusMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh } {
+  const group = new THREE.Group();
+  const bodyMat = getBodyMat(colorHex);
+  const w = 2.45;
+  const len = 10.2;
+
+  const lower = new THREE.Mesh(new THREE.BoxGeometry(w, len, 1.35), bodyMat);
+  lower.position.set(0, 0, 0.9);
+  group.add(lower);
+
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, len - 0.3, 1.1), SHARED.glass);
+  glass.position.set(0, 0.15, 2.1);
+  group.add(glass);
+
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(w - 0.1, len - 0.1, 0.36), SHARED.roof);
+  roof.position.set(0, 0, 2.82);
+  group.add(roof);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.2, 0.3), SHARED.head);
+  head.position.set(0, len / 2 + 0.06, 0.9);
+  group.add(head);
+
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.2, 0.3), SHARED.tail);
+  tail.position.set(0, -(len / 2 + 0.06), 0.9);
+  group.add(tail);
+
+  return { group, ring: addSelectionRing(group, 5.2, 6.8) };
+}
+
+function buildVehicleMesh(type: VehicleType, colorHex: string): { group: THREE.Group; ring: THREE.Mesh } {
+  if (type === 'shinkansen') return buildShinkansenMesh();
+  if (type === 'rail') return buildRailMesh(colorHex);
+  if (type === 'bus') return buildBusMesh(colorHex);
+  return buildTramMesh(colorHex);
 }
 
 export class TramLayer implements maplibregl.CustomLayerInterface {
-  readonly id = 'toyama-trams-3d';
+  readonly id = 'toyama-vehicles-3d';
   readonly type = 'custom' as const;
   readonly renderingMode = '3d' as const;
 
@@ -110,7 +228,7 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
   private meterScale = this.originMercator.meterInMercatorCoordinateUnits();
   private originMatrix = new THREE.Matrix4();
 
-  private trams: ActiveTram[] = [];
+  private vehicles: ActiveVehicle[] = [];
   private smoothMap = new Map<string, SmoothState>();
   private selectedId: string | null = null;
   private lastFrameMs = performance.now();
@@ -128,8 +246,8 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
     this.scene.add(ambient, sun, fill);
   }
 
-  setTrams(trams: ActiveTram[]): void {
-    this.trams = trams;
+  setVehicles(vehicles: ActiveVehicle[]): void {
+    this.vehicles = vehicles;
   }
 
   setSelected(id: string | null): void {
@@ -170,53 +288,52 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
 
     const activeIds = new Set<string>();
     const zoom = this.map.getZoom();
-    // Bold miniature scale so 3D trams stand out clearly among 3D buildings at every zoom level
-    const visualScale = Math.max(2.2, Math.min(14, Math.pow(2, 16.4 - zoom) * 1.15));
+    // Bold miniature scale across both prefecture-wide overview (zoom 10) and Toyama Station close-up (zoom 15.5)
+    const baseScale = Math.max(2.2, Math.min(28, Math.pow(2, 16.4 - zoom) * 1.15));
 
-    for (const tram of this.trams) {
-      activeIds.add(tram.id);
-      let state = this.smoothMap.get(tram.id);
-      if (!state || state.line !== tram.line) {
+    for (const v of this.vehicles) {
+      activeIds.add(v.id);
+      let state = this.smoothMap.get(v.id);
+      if (!state || state.line !== v.line || state.vehicleType !== v.vehicleType) {
         if (state) this.scene.remove(state.mesh);
-        const built = buildTramMesh(tram.color);
+        const built = buildVehicleMesh(v.vehicleType, v.color);
         this.scene.add(built.group);
         state = {
-          lng: tram.lng,
-          lat: tram.lat,
-          bearing: tram.bearing,
-          line: tram.line,
-          color: tram.color,
+          lng: v.lng,
+          lat: v.lat,
+          bearing: v.bearing,
+          line: v.line,
+          vehicleType: v.vehicleType,
           mesh: built.group,
           ring: built.ring,
         };
-        this.smoothMap.set(tram.id, state);
+        this.smoothMap.set(v.id, state);
       }
 
-      // Smoothly ease GPS updates so live vehicles glide instead of jumping
-      const alpha = tram.source === 'live' ? 1 - Math.exp(-3.2 * dt) : 1 - Math.exp(-16 * dt);
-      const jumpSq = (tram.lng - state.lng) ** 2 + (tram.lat - state.lat) ** 2;
-      if (jumpSq > 0.0001) {
-        state.lng = tram.lng;
-        state.lat = tram.lat;
-        state.bearing = tram.bearing;
+      const alpha = v.source === 'live' ? 1 - Math.exp(-3.2 * dt) : 1 - Math.exp(-16 * dt);
+      const jumpSq = (v.lng - state.lng) ** 2 + (v.lat - state.lat) ** 2;
+      if (jumpSq > 0.0004) {
+        state.lng = v.lng;
+        state.lat = v.lat;
+        state.bearing = v.bearing;
       } else {
-        state.lng += (tram.lng - state.lng) * alpha;
-        state.lat += (tram.lat - state.lat) * alpha;
-        state.bearing = lerpAngleDeg(state.bearing, tram.bearing, alpha);
+        state.lng += (v.lng - state.lng) * alpha;
+        state.lat += (v.lat - state.lat) * alpha;
+        state.bearing = lerpAngleDeg(state.bearing, v.bearing, alpha);
       }
 
-      const elevation = this.map.queryTerrainElevation([state.lng, state.lat]) ?? 0;
-      const mc = maplibregl.MercatorCoordinate.fromLngLat([state.lng, state.lat], elevation);
-
+      const mc = maplibregl.MercatorCoordinate.fromLngLat([state.lng, state.lat], 0);
       const xMeters = (mc.x - this.originMercator.x) / this.meterScale;
       const yMeters = -(mc.y - this.originMercator.y) / this.meterScale;
-      const zMeters = (mc.z - this.originMercator.z) / this.meterScale;
 
-      state.mesh.position.set(xMeters, yMeters, zMeters + 0.5);
-      // Bearing 0 = North (+Y), 90 = East (+X) => clockwise rotation around +Z
+      // Elevate Shinkansen slightly onto its viaduct deck above street level
+      const zLift = v.vehicleType === 'shinkansen' ? 8.5 : 0.6;
+      const typeMul = v.vehicleType === 'bus' ? 0.78 : v.vehicleType === 'shinkansen' ? 1.15 : 1.0;
+
+      state.mesh.position.set(xMeters, yMeters, zLift);
       state.mesh.rotation.set(0, 0, (-state.bearing * Math.PI) / 180);
-      state.mesh.scale.setScalar(visualScale);
-      state.ring.visible = tram.id === this.selectedId;
+      state.mesh.scale.setScalar(baseScale * typeMul);
+      state.ring.visible = v.id === this.selectedId;
     }
 
     for (const [id, state] of this.smoothMap.entries()) {

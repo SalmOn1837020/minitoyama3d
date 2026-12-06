@@ -1,36 +1,38 @@
 import maplibregl from 'maplibre-gl';
-import type { ActiveTram, TramDataset } from '../transit/engine';
+import type { ActiveVehicle, ToyamaDataset } from '../transit/engine';
 
-export type ViewPresetKey = 'tateyama' | 'station' | 'iwase';
+export type ViewPresetKey = 'prefecture' | 'city' | 'station' | 'takaoka';
 
 export const VIEW_PRESETS: Record<
   ViewPresetKey,
   { center: [number, number]; zoom: number; pitch: number; bearing: number }
 > = {
-  // Toyama City center overview with 3D buildings and tram network
-  tateyama: { center: [137.2135, 36.6965], zoom: 14.0, pitch: 58, bearing: 108 },
-  // Focused close-up on Toyama Station north-south tram hub and downtown buildings
-  station: { center: [137.2133, 36.6995], zoom: 15.4, pitch: 56, bearing: 25 },
-  // Toyama Port Line stretching north toward Iwasehama
-  iwase: { center: [137.2245, 36.734], zoom: 13.8, pitch: 55, bearing: 14 },
+  // Toyama Prefecture wide view: Takaoka, Toyama City, Uozu, and Tateyama lines
+  prefecture: { center: [137.17, 36.71], zoom: 10.7, pitch: 52, bearing: 18 },
+  // Toyama City center with 3D buildings, Shinkansen, Ainokaze, trams, and buses
+  city: { center: [137.2135, 36.6965], zoom: 13.8, pitch: 58, bearing: 108 },
+  // Toyama Station hub close-up
+  station: { center: [137.2133, 36.6995], zoom: 15.2, pitch: 56, bearing: 25 },
+  // Takaoka Station, Shin-Takaoka Shinkansen, Manyosen tram, Himi & Johana lines
+  takaoka: { center: [137.026, 36.758], zoom: 12.6, pitch: 56, bearing: 28 },
 };
 
 const BUILDINGS_3D_LAYER_ID = 'toyama-buildings-3d';
-const TRAM_HITS_SOURCE_ID = 'tram-hits';
+const VEHICLE_HITS_SOURCE_ID = 'vehicle-hits';
 
 export interface ToyamaMapHandle {
   map: maplibregl.Map;
   setBuildings3dEnabled(enabled: boolean): void;
   setLineFilter(visibleLines: Set<string>): void;
-  updateHitPoints(trams: ActiveTram[]): void;
+  updateHitPoints(vehicles: ActiveVehicle[]): void;
   flyToPreset(key: ViewPresetKey): void;
 }
 
 export function createToyamaMap(
   container: HTMLElement,
-  dataset: TramDataset,
+  dataset: ToyamaDataset,
   initialView: ViewPresetKey,
-  onSelectTram: (tramId: string) => void,
+  onSelectVehicle: (vehicleId: string) => void,
 ): Promise<ToyamaMapHandle> {
   const preset = VIEW_PRESETS[initialView];
 
@@ -61,7 +63,7 @@ export function createToyamaMap(
         });
       }
 
-      // 3D buildings extruded from OpenFreeMap OpenMapTiles building footprints (flat plain, crisp 3D skyline)
+      // 3D buildings extruded from OpenFreeMap OpenMapTiles building footprints
       if (map.getSource('openmaptiles')) {
         const firstSymbolId = map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
         map.addLayer(
@@ -102,83 +104,157 @@ export function createToyamaMap(
         );
       }
 
-      // Build GeoJSON for all 6 Toyama Chitetsu tram lines
-      const lineColorByCode = new Map(dataset.lines.map((l) => [l.code, l.color]));
-      const trackFeatures: GeoJSON.Feature<GeoJSON.LineString>[] = [];
-      for (const [lineCode, shapeIds] of Object.entries(dataset.lineShapes)) {
-        const color = lineColorByCode.get(lineCode) ?? '#1b66c9';
-        // Draw primary shapes per line
-        for (const sid of shapeIds.slice(0, 2)) {
-          const shape = dataset.shapes[sid];
-          if (!shape) continue;
-          trackFeatures.push({
+      // Separate rail/tram tracks from bus corridors for clean visual hierarchy
+      const lineByCode = new Map(dataset.lines.map((l) => [l.code, l]));
+      const railTramFeatures: GeoJSON.Feature<GeoJSON.LineString>[] = [];
+      const busFeatures: GeoJSON.Feature<GeoJSON.LineString>[] = [];
+
+      for (const [lineCode, polylines] of Object.entries(dataset.lineTracks)) {
+        const meta = lineByCode.get(lineCode);
+        if (!meta) continue;
+        const weight = meta.vehicleType === 'shinkansen' ? 1.5 : meta.vehicleType === 'rail' ? 1.15 : 0.9;
+        for (const coords of polylines) {
+          const feature: GeoJSON.Feature<GeoJSON.LineString> = {
             type: 'Feature',
-            properties: { line: lineCode, color },
-            geometry: { type: 'LineString', coordinates: shape.coords },
-          });
+            properties: { line: lineCode, color: meta.color, weight },
+            geometry: { type: 'LineString', coordinates: coords },
+          };
+          if (meta.vehicleType === 'bus') busFeatures.push(feature);
+          else railTramFeatures.push(feature);
         }
       }
 
-      map.addSource('tram-tracks', {
+      map.addSource('bus-routes', {
         type: 'geojson',
-        data: { type: 'FeatureCollection', features: trackFeatures },
+        data: { type: 'FeatureCollection', features: busFeatures },
       });
 
       map.addLayer({
-        id: 'tram-tracks-casing',
+        id: 'bus-routes-line',
         type: 'line',
-        source: 'tram-tracks',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#f5f7fa',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 15, 8],
-          'line-opacity': 0.9,
-        },
-      });
-
-      map.addLayer({
-        id: 'tram-tracks-line',
-        type: 'line',
-        source: 'tram-tracks',
+        source: 'bus-routes',
+        minzoom: 11.8,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': ['get', 'color'],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 15, 4.5],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.0, 15, 2.2],
+          'line-opacity': 0.32,
+        },
+      });
+
+      map.addSource('rail-tracks', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: railTramFeatures },
+      });
+
+      map.addLayer({
+        id: 'rail-tracks-casing',
+        type: 'line',
+        source: 'rail-tracks',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#f5f7fa',
+          'line-width': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            9,
+            ['*', ['get', 'weight'], 3.5],
+            14,
+            ['*', ['get', 'weight'], 7.5],
+          ],
           'line-opacity': 0.92,
         },
       });
 
-      // Stations layer
-      map.addSource('tram-stations', {
+      map.addLayer({
+        id: 'rail-tracks-line',
+        type: 'line',
+        source: 'rail-tracks',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            9,
+            ['*', ['get', 'weight'], 2.0],
+            14,
+            ['*', ['get', 'weight'], 4.4],
+          ],
+          'line-opacity': 0.94,
+        },
+      });
+
+      // Stations: rail stations visible at wide zooms, tram stops visible closer in
+      map.addSource('transit-stations', {
         type: 'geojson',
         data: {
           type: 'FeatureCollection',
           features: dataset.stations.map((s) => ({
             type: 'Feature',
-            properties: { name: s.name },
+            properties: { name: s.name, kind: s.kind },
             geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
           })),
         },
       });
 
       map.addLayer({
+        id: 'rail-stations-dot',
+        type: 'circle',
+        source: 'transit-stations',
+        filter: ['==', ['get', 'kind'], 'rail'],
+        minzoom: 9.8,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3.0, 14, 5.2],
+          'circle-color': '#ffffff',
+          'circle-stroke-color': '#1a1e29',
+          'circle-stroke-width': 2.2,
+        },
+      });
+
+      map.addLayer({
+        id: 'rail-stations-label',
+        type: 'symbol',
+        source: 'transit-stations',
+        filter: ['==', ['get', 'kind'], 'rail'],
+        minzoom: 10.6,
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 10.5, 10.5, 14, 12.5],
+          'text-offset': [0, 1.15],
+          'text-anchor': 'top',
+          'text-allow-overlap': false,
+        },
+        paint: {
+          'text-color': '#1a1e29',
+          'text-halo-color': '#f5f7fa',
+          'text-halo-width': 2.0,
+        },
+      });
+
+      map.addLayer({
         id: 'tram-stations-dot',
         type: 'circle',
-        source: 'tram-stations',
-        minzoom: 12,
+        source: 'transit-stations',
+        filter: ['==', ['get', 'kind'], 'tram'],
+        minzoom: 12.4,
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 15, 4.5],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 2.5, 15, 4.2],
           'circle-color': '#f5f7fa',
           'circle-stroke-color': '#1a1e29',
-          'circle-stroke-width': 2,
+          'circle-stroke-width': 1.8,
         },
       });
 
       map.addLayer({
         id: 'tram-stations-label',
         type: 'symbol',
-        source: 'tram-stations',
-        minzoom: 13.4,
+        source: 'transit-stations',
+        filter: ['==', ['get', 'kind'], 'tram'],
+        minzoom: 13.6,
         layout: {
           'text-field': ['get', 'name'],
           'text-font': ['Noto Sans Regular'],
@@ -194,31 +270,31 @@ export function createToyamaMap(
         },
       });
 
-      // Invisible interactive hit-targets synced with 3D trams for reliable clicking on 3D terrain
-      map.addSource(TRAM_HITS_SOURCE_ID, {
+      // Invisible hit targets synced with 3D vehicles
+      map.addSource(VEHICLE_HITS_SOURCE_ID, {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
       });
 
       map.addLayer({
-        id: 'tram-hits-layer',
+        id: 'vehicle-hits-layer',
         type: 'circle',
-        source: TRAM_HITS_SOURCE_ID,
+        source: VEHICLE_HITS_SOURCE_ID,
         paint: {
-          'circle-radius': 18,
+          'circle-radius': 20,
           'circle-opacity': 0,
         },
       });
 
-      map.on('mouseenter', 'tram-hits-layer', () => {
+      map.on('mouseenter', 'vehicle-hits-layer', () => {
         map.getCanvas().style.cursor = 'pointer';
       });
-      map.on('mouseleave', 'tram-hits-layer', () => {
+      map.on('mouseleave', 'vehicle-hits-layer', () => {
         map.getCanvas().style.cursor = '';
       });
-      map.on('click', 'tram-hits-layer', (e) => {
+      map.on('click', 'vehicle-hits-layer', (e) => {
         const id = e.features?.[0]?.properties?.id;
-        if (typeof id === 'string') onSelectTram(id);
+        if (typeof id === 'string') onSelectVehicle(id);
       });
 
       const handle: ToyamaMapHandle = {
@@ -230,18 +306,19 @@ export function createToyamaMap(
         },
         setLineFilter(visibleLines: Set<string>) {
           const expr: maplibregl.FilterSpecification = ['in', ['get', 'line'], ['literal', [...visibleLines]]];
-          map.setFilter('tram-tracks-casing', expr);
-          map.setFilter('tram-tracks-line', expr);
+          map.setFilter('rail-tracks-casing', expr);
+          map.setFilter('rail-tracks-line', expr);
+          map.setFilter('bus-routes-line', expr);
         },
-        updateHitPoints(trams: ActiveTram[]) {
-          const src = map.getSource(TRAM_HITS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        updateHitPoints(vehicles: ActiveVehicle[]) {
+          const src = map.getSource(VEHICLE_HITS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
           if (!src) return;
           src.setData({
             type: 'FeatureCollection',
-            features: trams.map((t) => ({
+            features: vehicles.map((v) => ({
               type: 'Feature',
-              properties: { id: t.id },
-              geometry: { type: 'Point', coordinates: [t.lng, t.lat] },
+              properties: { id: v.id },
+              geometry: { type: 'Point', coordinates: [v.lng, v.lat] },
             })),
           });
         },
@@ -313,4 +390,3 @@ function attachMiddleDragOrbit(map: maplibregl.Map): void {
     window.removeEventListener('blur', stopDrag);
   });
 }
-
