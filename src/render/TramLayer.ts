@@ -1,12 +1,14 @@
-import maplibregl from 'maplibre-gl';
+import mapboxgl from 'mapbox-gl';
+import type { RailDiagram } from '../map/railDiagram';
 import * as THREE from 'three';
-import { getSunVector, type LightingPhase } from '../map/lighting';
+import { getSunVector, type LightingPhase } from '../map/lighting.ts';
 import type { ActiveVehicle, VehicleType } from '../transit/engine';
 
 const ORIGIN_LNG = 137.2133;
 const ORIGIN_LAT = 36.7016;
 
 interface SmoothState {
+  displayed: { lng: number; lat: number; bearing: number };
   lng: number;
   lat: number;
   bearing: number;
@@ -302,20 +304,32 @@ function buildVehicleMesh(type: VehicleType, colorHex: string): { group: THREE.G
   return buildTramMesh(colorHex);
 }
 
-export class TramLayer implements maplibregl.CustomLayerInterface {
+export function vehicleModelAltitude(
+  vehicle: Pick<ActiveVehicle, 'vehicleType' | 'altitudeMeters'>,
+  terrainElevation: number | null | undefined,
+): number {
+  const ground = terrainElevation ?? 0;
+  // 飛行高度は滑走路で 0 m になる対地高度なので、地形の標高に一度だけ加える。
+  if (vehicle.vehicleType === 'flight') return ground + vehicle.altitudeMeters + 1.5;
+  return ground + (vehicle.vehicleType === 'shinkansen' ? 8.5 : 0.6);
+}
+
+export class TramLayer implements mapboxgl.CustomLayerInterface {
   readonly id = 'toyama-vehicles-3d';
   readonly type = 'custom' as const;
   readonly renderingMode = '3d' as const;
+  readonly slot = 'top';
 
-  private map: maplibregl.Map | null = null;
+  private map: mapboxgl.Map | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
   private camera = new THREE.Camera();
 
-  private originMercator = maplibregl.MercatorCoordinate.fromLngLat([ORIGIN_LNG, ORIGIN_LAT], 0);
+  private originMercator = mapboxgl.MercatorCoordinate.fromLngLat([ORIGIN_LNG, ORIGIN_LAT], 0);
   private meterScale = this.originMercator.meterInMercatorCoordinateUnits();
   private originMatrix = new THREE.Matrix4();
 
+  private railDiagram: RailDiagram | null = null;
   private vehicles: ActiveVehicle[] = [];
   private smoothMap = new Map<string, SmoothState>();
   private selectedId: string | null = null;
@@ -336,6 +350,10 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
     this.fill = new THREE.DirectionalLight(0xcbd5e1, 0.5);
     this.fill.position.set(-100, 120, 100);
     this.scene.add(this.ambient, this.sun, this.fill);
+  }
+
+  setRailDiagram(diagram: RailDiagram): void {
+    this.railDiagram = diagram;
   }
 
   setVehicles(vehicles: ActiveVehicle[]): void {
@@ -394,11 +412,30 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
   }
 
   getSmoothedState(id: string): { lng: number; lat: number; bearing: number } | null {
-    const s = this.smoothMap.get(id);
-    return s ? { lng: s.lng, lat: s.lat, bearing: s.bearing } : null;
+    return this.smoothMap.get(id)?.displayed ?? null;
   }
 
-  onAdd(map: maplibregl.Map, gl: WebGLRenderingContext): void {
+  vehicleAt(point: { x: number; y: number }): string | null {
+    if (!this.map || !this.renderer) return null;
+    const canvas = this.map.getCanvas();
+    const screen = new THREE.Vector3();
+    let best: string | null = null;
+    let bestDistance = 20;
+    for (const [id, state] of this.smoothMap) {
+      screen.copy(state.mesh.position).applyMatrix4(this.camera.projectionMatrix);
+      if (screen.z < -1 || screen.z > 1) continue;
+      const x = (1 + screen.x) * canvas.clientWidth / 2;
+      const y = (1 - screen.y) * canvas.clientHeight / 2;
+      const distance = Math.hypot(point.x - x, point.y - y);
+      if (distance < bestDistance) {
+        best = id;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  onAdd(map: mapboxgl.Map, gl: WebGL2RenderingContext): void {
     this.map = map;
     this.renderer = new THREE.WebGLRenderer({
       canvas: map.getCanvas(),
@@ -418,7 +455,7 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
     this.map = null;
   }
 
-  render(_gl: WebGLRenderingContext, args: maplibregl.CustomRenderMethodInput): void {
+  render(_gl: WebGL2RenderingContext, matrix: number[]): void {
     if (!this.map || !this.renderer) return;
 
     const now = performance.now();
@@ -440,6 +477,7 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
         const built = buildVehicleMesh(v.vehicleType, liveryColor);
         this.scene.add(built.group);
         state = {
+          displayed: { lng: v.lng, lat: v.lat, bearing: v.bearing },
           lng: v.lng,
           lat: v.lat,
           bearing: v.bearing,
@@ -454,7 +492,8 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
 
       const alpha = v.source === 'live' ? 1 - Math.exp(-3.2 * dt) : 1 - Math.exp(-16 * dt);
       const jumpSq = (v.lng - state.lng) ** 2 + (v.lat - state.lat) ** 2;
-      if (jumpSq > 0.0004) {
+      const onRails = v.vehicleType === 'tram' || v.vehicleType === 'rail' || v.vehicleType === 'shinkansen';
+      if (jumpSq > 0.0004 || (onRails && v.source !== 'live')) {
         state.lng = v.lng;
         state.lat = v.lat;
         state.bearing = v.bearing;
@@ -464,15 +503,12 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
         state.bearing = lerpAngleDeg(state.bearing, v.bearing, alpha);
       }
 
-      // Query clamped terrain elevation: 0m across all plains, real altitude on Tateyama/Gokayama mountains
-      const groundElev = this.map.queryTerrainElevation([state.lng, state.lat]) ?? 0;
-      const zLift =
-        v.vehicleType === 'flight'
-          ? v.altitudeMeters + 1.5
-          : v.vehicleType === 'shinkansen'
-            ? 8.5
-            : 0.6;
-      const mc = maplibregl.MercatorCoordinate.fromLngLat([state.lng, state.lat], groundElev + zLift);
+      state.displayed = onRails && this.railDiagram
+        ? this.railDiagram.vehicle(v.line, [state.lng, state.lat], state.bearing, v.source === 'live' ? [v.lng, v.lat] : undefined)
+        : { lng: state.lng, lat: state.lat, bearing: state.bearing };
+      const position: [number, number] = [state.displayed.lng, state.displayed.lat];
+      const terrainElevation = this.map.queryTerrainElevation(position, { exaggerated: true });
+      const mc = mapboxgl.MercatorCoordinate.fromLngLat(position, vehicleModelAltitude(v, terrainElevation));
       const xMeters = (mc.x - this.originMercator.x) / this.meterScale;
       const yMeters = -(mc.y - this.originMercator.y) / this.meterScale;
       const zMeters = (mc.z - this.originMercator.z) / this.meterScale;
@@ -488,7 +524,7 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
 
       state.mesh.position.set(xMeters, yMeters, zMeters);
       state.mesh.rotation.order = 'ZXY';
-      state.mesh.rotation.set((v.pitchDeg * Math.PI) / 180, 0, (-state.bearing * Math.PI) / 180);
+      state.mesh.rotation.set((v.pitchDeg * Math.PI) / 180, 0, (-state.displayed.bearing * Math.PI) / 180);
       state.mesh.scale.setScalar(baseScale * typeMul);
       const isSelected = v.id === this.selectedId;
       state.ring.visible = isSelected;
@@ -502,8 +538,7 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
       }
     }
 
-    const m = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
-    this.camera.projectionMatrix = m.multiply(this.originMatrix);
+    this.camera.projectionMatrix.fromArray(matrix).multiply(this.originMatrix);
 
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);

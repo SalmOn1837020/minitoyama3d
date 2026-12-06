@@ -1,7 +1,9 @@
-import maplibregl from 'maplibre-gl';
-import { registerFlatPlainDemProtocol } from './flatPlainDem';
-import { MapLightingController, type LightingPhase } from './lighting';
-import type { ActiveVehicle, ToyamaDataset, TransitStation } from '../transit/engine';
+import mapboxgl from 'mapbox-gl';
+import type { Feature, LineString } from 'geojson';
+import { addRailDiagramSources } from './railDiagramLayers';
+import type { Coordinate, RailDiagram } from './railDiagram';
+import { applyMapLighting, getBasemapConfig, type LightingPhase } from './lighting';
+import type { ToyamaDataset, TransitStation } from '../transit/engine';
 
 export type ViewPresetKey = 'prefecture' | 'city' | 'station' | 'takaoka';
 
@@ -19,475 +21,427 @@ export const VIEW_PRESETS: Record<
   takaoka: { center: [137.026, 36.758], zoom: 12.6, pitch: 56, bearing: 28 },
 };
 
-const BUILDINGS_3D_LAYER_ID = 'toyama-buildings-3d';
-const TATEYAMA_DEM_SOURCE_ID = 'tateyama-flat-plain-dem';
-const TATEYAMA_HILLSHADE_LAYER_ID = 'tateyama-hillshade';
-const VEHICLE_HITS_SOURCE_ID = 'vehicle-hits';
+const TERRAIN_SOURCE_ID = 'toyama-terrain';
+
+export class MapboxAuthorizationError extends Error {
+  constructor() {
+    super('Mapbox の地図を利用する権限がありません。');
+    this.name = 'MapboxAuthorizationError';
+  }
+}
 
 export interface ToyamaMapHandle {
-  map: maplibregl.Map;
+  railDiagram: RailDiagram;
+  map: mapboxgl.Map;
   setBuildings3dEnabled(enabled: boolean): void;
   setMountains3dEnabled(enabled: boolean): void;
   setLighting(phase: LightingPhase): void;
   setLineFilter(visibleLines: Set<string>): void;
-  updateHitPoints(vehicles: ActiveVehicle[]): void;
   flyToPreset(key: ViewPresetKey): void;
   flyToPoint(lng: number, lat: number, zoom?: number): void;
 }
 
 export interface InitialMapOptions {
+  accessToken: string;
+  onAuthorizationError: () => void;
+  lightingPhase?: LightingPhase;
   view: ViewPresetKey;
   camera?: { lng: number; lat: number; zoom: number; pitch: number; bearing: number };
   buildings3d?: boolean;
   mountains3d?: boolean;
 }
 
-export function createToyamaMap(
+export async function createToyamaMap(
   container: HTMLElement,
   dataset: ToyamaDataset,
   options: InitialMapOptions,
+  vehicleAt: (point: mapboxgl.Point) => string | null,
   onSelectVehicle: (vehicleId: string) => void,
   onSelectStation: (station: TransitStation) => void,
   onEmptyMapClick?: () => void,
 ): Promise<ToyamaMapHandle> {
-  registerFlatPlainDemProtocol();
   const preset = VIEW_PRESETS[options.view];
-  const initCenter: [number, number] = options.camera
-    ? [options.camera.lng, options.camera.lat]
-    : preset.center;
-  const initZoom = options.camera?.zoom ?? preset.zoom;
-  const initPitch = options.camera?.pitch ?? preset.pitch;
-  const initBearing = options.camera?.bearing ?? preset.bearing;
+  const camera = options.camera;
+  const phase = options.lightingPhase ?? 'day';
+  let buildingsEnabled = options.buildings3d !== false;
+  let map: mapboxgl.Map;
+  try {
+    map = new mapboxgl.Map({
+      container,
+      accessToken: options.accessToken,
+      style: 'mapbox://styles/mapbox/standard',
+      config: { basemap: getBasemapConfig(phase, buildingsEnabled) },
+      language: 'ja',
+      projection: 'mercator',
+      antialias: true,
+      center: camera ? [camera.lng, camera.lat] : preset.center,
+      zoom: camera?.zoom ?? preset.zoom,
+      pitch: camera?.pitch ?? preset.pitch,
+      bearing: camera?.bearing ?? preset.bearing,
+      maxPitch: 80,
+    });
+  } catch {
+    throw new Error('地図の描画を初期化できませんでした。');
+  }
 
-  const map = new maplibregl.Map({
-    container,
-    style: 'https://tiles.openfreemap.org/styles/positron',
-    center: initCenter,
-    zoom: initZoom,
-    pitch: initPitch,
-    bearing: initBearing,
-    maxPitch: 80,
-    attributionControl: false,
+  try {
+    await waitForInitialMap(map, options.onAuthorizationError);
+    map.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), 'top-right');
+    attachMiddleDragOrbit(map);
+    setTerrainEnabled(map, options.mountains3d !== false);
+    // Separate rail/tram tracks, bus corridors, and airport flight paths
+    const lineByCode = new Map(dataset.lines.map((l) => [l.code, l]));
+    const busFeatures: Feature<LineString>[] = [];
+    const flightFeatures: Feature<LineString>[] = [];
+
+    for (const [lineCode, polylines] of Object.entries(dataset.lineTracks)) {
+      const meta = lineByCode.get(lineCode);
+      if (!meta || (meta.vehicleType !== 'flight' && meta.vehicleType !== 'bus')) continue;
+      for (const coords of polylines) {
+        const feature: Feature<LineString> = {
+          type: 'Feature',
+          properties: { line: lineCode, color: meta.color },
+          geometry: { type: 'LineString', coordinates: coords },
+        };
+        if (meta.vehicleType === 'flight') flightFeatures.push(feature);
+        else busFeatures.push(feature);
+      }
+    }
+
+    map.addSource('flight-routes', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: flightFeatures },
+    });
+
+    map.addLayer({
+      id: 'flight-routes-line',
+      type: 'line',
+      slot: 'middle',
+      source: 'flight-routes',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-emissive-strength': 1,
+        'line-color': ['get', 'color'],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.4, 14, 2.4],
+        'line-dasharray': [4, 4],
+        'line-opacity': 0.55,
+      },
+    });
+
+    map.addSource('bus-routes', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: busFeatures },
+    });
+
+    map.addLayer({
+      id: 'bus-routes-line',
+      type: 'line',
+      slot: 'middle',
+      source: 'bus-routes',
+      minzoom: 11.8,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-emissive-strength': 1,
+        'line-color': ['get', 'color'],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.0, 15, 2.2],
+        'line-opacity': 0.32,
+      },
+    });
+
+    const { diagram, stationPosition, setVisibleLines } = addRailDiagramSources(map, dataset);
+
+    map.addLayer({
+      id: 'rail-tracks-casing',
+      type: 'line',
+      slot: 'middle',
+      source: 'rail-tracks',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-emissive-strength': 1,
+        'line-color': '#f5f7fa',
+        'line-width': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          9,
+          ['*', ['get', 'weight'], 3.5],
+          14,
+          ['*', ['get', 'weight'], 7.5],
+        ],
+        'line-opacity': 0.92,
+      },
+    });
+
+    map.addLayer({
+      id: 'rail-tracks-line',
+      type: 'line',
+      slot: 'middle',
+      source: 'rail-tracks',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-emissive-strength': 1,
+        'line-color': ['get', 'color'],
+        'line-width': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          9,
+          ['*', ['get', 'weight'], 2.0],
+          14,
+          ['*', ['get', 'weight'], 4.4],
+        ],
+        'line-opacity': 0.94,
+      },
+    });
+
+    // Stations: rail stations visible at wide zooms, tram stops visible closer in
+    map.addLayer({
+      id: 'rail-stations-dot',
+      type: 'circle',
+      slot: 'top',
+      source: 'transit-stations',
+      filter: ['==', ['get', 'kind'], 'rail'],
+      minzoom: 9.8,
+      paint: {
+        'circle-emissive-strength': 1,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 1.8, 14, 3.4],
+        'circle-color': '#ffffff',
+        'circle-stroke-color': '#1a1e29',
+        'circle-stroke-width': 1.25,
+      },
+    });
+
+    map.addLayer({
+      id: 'tram-stations-dot',
+      type: 'circle',
+      slot: 'top',
+      source: 'transit-stations',
+      filter: ['==', ['get', 'kind'], 'tram'],
+      minzoom: 12.4,
+      paint: {
+        'circle-emissive-strength': 1,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 1.4, 15, 2.6],
+        'circle-color': '#f5f7fa',
+        'circle-stroke-color': '#1a1e29',
+        'circle-stroke-width': 1,
+      },
+    });
+
+    map.addLayer({
+      id: 'rail-stations-label',
+      type: 'symbol',
+      slot: 'top',
+      source: 'transit-stations',
+      minzoom: 9.8,
+      filter: ['step', ['zoom'], ['==', ['get', 'major'], true], 13, ['==', ['get', 'label'], true]],
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 15, 11.5],
+        'text-anchor': 'top',
+        'text-offset': [0, 0.65],
+      },
+      paint: {
+        'text-emissive-strength': 1,
+        'text-color': '#55616b',
+        'text-halo-color': '#f7f8f9',
+        'text-halo-width': 1,
+      },
+    });
+
+    attachTransitSelection(
+      map,
+      dataset.stations,
+      stationPosition,
+      vehicleAt,
+      onSelectVehicle,
+      onSelectStation,
+      onEmptyMapClick,
+    );
+
+    let currentPhase = phase;
+    applyMapLighting(map, phase);
+    return {
+      map,
+      railDiagram: diagram,
+      setBuildings3dEnabled(enabled) {
+        buildingsEnabled = enabled;
+        map.setConfigProperty('basemap', 'show3dBuildings', enabled);
+        map.setConfigProperty('basemap', 'show3dLandmarks', enabled);
+      },
+      setMountains3dEnabled(enabled) {
+        setTerrainEnabled(map, enabled);
+      },
+      setLighting(nextPhase) {
+        if (currentPhase === nextPhase) return;
+        currentPhase = nextPhase;
+        map.setConfig('basemap', getBasemapConfig(nextPhase, buildingsEnabled));
+        applyMapLighting(map, nextPhase);
+      },
+      setLineFilter(visibleLines: Set<string>) {
+        setVisibleLines(visibleLines);
+        const expr: mapboxgl.FilterSpecification = ['in', ['get', 'line'], ['literal', [...visibleLines]]];
+        map.setFilter('rail-tracks-casing', expr);
+        map.setFilter('rail-tracks-line', expr);
+        map.setFilter('bus-routes-line', expr);
+        map.setFilter('flight-routes-line', expr);
+      },
+      flyToPreset(key: ViewPresetKey) {
+        const p = VIEW_PRESETS[key];
+        map.flyTo({ center: p.center, zoom: p.zoom, pitch: p.pitch, bearing: p.bearing, duration: 900 });
+      },
+      flyToPoint(lng: number, lat: number, zoom = 14.8) {
+        map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom), duration: 800 });
+      },
+    };
+  } catch (error) {
+    map.remove();
+    if (error instanceof MapboxAuthorizationError) throw error;
+    throw new Error('地図を読み込めませんでした。');
+  }
+}
+
+function attachTransitSelection(
+  map: mapboxgl.Map,
+  stations: TransitStation[],
+  stationPosition: (station: TransitStation) => Coordinate,
+  vehicleAt: (point: mapboxgl.Point) => string | null,
+  onSelectVehicle: (id: string) => void,
+  onSelectStation: (station: TransitStation) => void,
+  onEmptyMapClick?: () => void,
+): void {
+  const stationLayers = ['rail-stations-dot', 'tram-stations-dot'];
+  const selectionLayers = ['rail-stations-label', ...stationLayers];
+  const canHover = window.matchMedia('(any-hover: hover)');
+  const label = document.createElement('button');
+  label.type = 'button';
+  const popup = new mapboxgl.Popup({
+    className: 'station-name-popup', closeButton: false, closeOnClick: false, focusAfterOpen: false,
+  }).setDOMContent(label);
+  let hovered: TransitStation | undefined;
+
+  function clearHover(): void {
+    hovered = undefined;
+    popup.remove();
+    map.getCanvas().style.cursor = '';
+  }
+
+  label.addEventListener('click', () => {
+    if (hovered) onSelectStation(hovered);
+    clearHover();
   });
-
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
-  attachMiddleDragOrbit(map);
-
-  return new Promise((resolve) => {
-    map.on('load', () => {
-      // Flat-plain DEM: plains (<= 180m) stay strictly 0m flat, while Tateyama Alps rise in 3D on the skyline
-      map.addSource(TATEYAMA_DEM_SOURCE_ID, {
-        type: 'raster-dem',
-        tiles: ['flat-plain-dem://{z}/{x}/{y}'],
-        encoding: 'terrarium',
-        tileSize: 256,
-        maxzoom: 12,
-      });
-
-      if (options.mountains3d !== false) {
-        map.setTerrain({ source: TATEYAMA_DEM_SOURCE_ID, exaggeration: 1.55 });
-      }
-
-      const firstSymbolId = map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
-
-      // Hillshade on the clamped DEM shades ONLY mountain ridges above 180m (plain stays completely clean)
-      map.addLayer(
-        {
-          id: TATEYAMA_HILLSHADE_LAYER_ID,
-          type: 'hillshade',
-          source: TATEYAMA_DEM_SOURCE_ID,
-          layout: {
-            visibility: options.mountains3d === false ? 'none' : 'visible',
-          },
-          paint: {
-            'hillshade-exaggeration': 0.42,
-            'hillshade-shadow-color': '#4d5d73',
-            'hillshade-highlight-color': '#ffffff',
-            'hillshade-accent-color': '#64748b',
-          },
-        },
-        firstSymbolId,
-      );
-
-      if (typeof map.setSky === 'function') {
-        map.setSky({
-          'sky-color': '#cbd7e6',
-          'sky-horizon-blend': 0.5,
-          'horizon-color': '#e9edf2',
-          'horizon-fog-blend': 0.6,
-          'fog-color': '#e4e8ee',
-          'fog-ground-blend': 0.85,
-        });
-      }
-
-      // 3D buildings extruded from OpenFreeMap OpenMapTiles building footprints
-      if (map.getSource('openmaptiles')) {
-        map.addLayer(
-          {
-            id: BUILDINGS_3D_LAYER_ID,
-            type: 'fill-extrusion',
-            source: 'openmaptiles',
-            'source-layer': 'building',
-            minzoom: 12.5,
-            filter: ['!', ['has', 'hide_3d']],
-            layout: {
-              visibility: options.buildings3d === false ? 'none' : 'visible',
-            },
-            paint: {
-              'fill-extrusion-color': [
-                'interpolate',
-                ['linear'],
-                ['coalesce', ['get', 'render_height'], 10],
-                0,
-                '#dce2ea',
-                20,
-                '#cfd8e3',
-                50,
-                '#b8c5d6',
-              ],
-              'fill-extrusion-height': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                12.5,
-                0,
-                13.0,
-                ['coalesce', ['get', 'render_height'], 10],
-              ],
-              'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-              'fill-extrusion-opacity': 0.88,
-              'fill-extrusion-vertical-gradient': true,
-            },
-          },
-          firstSymbolId,
-        );
-      }
-
-      // Separate rail/tram tracks, bus corridors, and airport flight paths
-      const lineByCode = new Map(dataset.lines.map((l) => [l.code, l]));
-      const railTramFeatures: GeoJSON.Feature<GeoJSON.LineString>[] = [];
-      const busFeatures: GeoJSON.Feature<GeoJSON.LineString>[] = [];
-      const flightFeatures: GeoJSON.Feature<GeoJSON.LineString>[] = [];
-
-      for (const [lineCode, polylines] of Object.entries(dataset.lineTracks)) {
-        const meta = lineByCode.get(lineCode);
-        if (!meta) continue;
-        const weight = meta.vehicleType === 'shinkansen' ? 1.5 : meta.vehicleType === 'rail' ? 1.15 : 0.9;
-        for (const coords of polylines) {
-          const feature: GeoJSON.Feature<GeoJSON.LineString> = {
-            type: 'Feature',
-            properties: { line: lineCode, color: meta.color, weight },
-            geometry: { type: 'LineString', coordinates: coords },
-          };
-          if (meta.vehicleType === 'flight') flightFeatures.push(feature);
-          else if (meta.vehicleType === 'bus') busFeatures.push(feature);
-          else railTramFeatures.push(feature);
+  popup.on('open', () => {
+    popup.getElement()?.addEventListener('pointerleave', clearHover, { once: true });
+  });
+  map.on('mousemove', ({ point }) => {
+    if (!canHover.matches) return;
+    const vehicle = vehicleAt(point);
+    const feature = vehicle ? undefined : map.queryRenderedFeatures(point, { layers: selectionLayers })[0];
+    const station = typeof feature?.id === 'number' ? stations[feature.id] : undefined;
+    if (station !== hovered) {
+      clearHover();
+      if (station) {
+        hovered = station;
+        const position = stationPosition(station);
+        const { x, y } = map.project(position);
+        // 衝突回避で名前が省略された鉄道駅にも、電停と同じ操作で駅名を表示する。
+        const alreadyLabeled = station.kind === 'rail' && map.queryRenderedFeatures(
+          [[x - 8, y - 2], [x + 8, y + 24]], { layers: ['rail-stations-label'] },
+        ).some((hit) => hit.id === feature?.id);
+        if (!alreadyLabeled) {
+          label.textContent = station.name;
+          popup.setLngLat(position).addTo(map);
         }
       }
-
-      map.addSource('flight-routes', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: flightFeatures },
-      });
-
-      map.addLayer({
-        id: 'flight-routes-line',
-        type: 'line',
-        source: 'flight-routes',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': ['get', 'color'],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.4, 14, 2.4],
-          'line-dasharray': [4, 4],
-          'line-opacity': 0.55,
-        },
-      });
-
-      map.addSource('bus-routes', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: busFeatures },
-      });
-
-      map.addLayer({
-        id: 'bus-routes-line',
-        type: 'line',
-        source: 'bus-routes',
-        minzoom: 11.8,
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': ['get', 'color'],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.0, 15, 2.2],
-          'line-opacity': 0.32,
-        },
-      });
-
-      map.addSource('rail-tracks', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: railTramFeatures },
-      });
-
-      map.addLayer({
-        id: 'rail-tracks-casing',
-        type: 'line',
-        source: 'rail-tracks',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#f5f7fa',
-          'line-width': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            9,
-            ['*', ['get', 'weight'], 3.5],
-            14,
-            ['*', ['get', 'weight'], 7.5],
-          ],
-          'line-opacity': 0.92,
-        },
-      });
-
-      map.addLayer({
-        id: 'rail-tracks-line',
-        type: 'line',
-        source: 'rail-tracks',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': ['get', 'color'],
-          'line-width': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            9,
-            ['*', ['get', 'weight'], 2.0],
-            14,
-            ['*', ['get', 'weight'], 4.4],
-          ],
-          'line-opacity': 0.94,
-        },
-      });
-
-      // Stations: rail stations visible at wide zooms, tram stops visible closer in
-      map.addSource('transit-stations', {
-        type: 'geojson',
-        data: {
-          type: 'FeatureCollection',
-          features: dataset.stations.map((s) => ({
-            type: 'Feature',
-            properties: { name: s.name, kind: s.kind },
-            geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
-          })),
-        },
-      });
-
-      map.addLayer({
-        id: 'rail-stations-dot',
-        type: 'circle',
-        source: 'transit-stations',
-        filter: ['==', ['get', 'kind'], 'rail'],
-        minzoom: 9.8,
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3.0, 14, 5.2],
-          'circle-color': '#ffffff',
-          'circle-stroke-color': '#1a1e29',
-          'circle-stroke-width': 2.2,
-        },
-      });
-
-      map.addLayer({
-        id: 'rail-stations-label',
-        type: 'symbol',
-        source: 'transit-stations',
-        filter: ['==', ['get', 'kind'], 'rail'],
-        minzoom: 10.6,
-        layout: {
-          'text-field': ['get', 'name'],
-          'text-font': ['Noto Sans Regular'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 10.5, 10.5, 14, 12.5],
-          'text-offset': [0, 1.15],
-          'text-anchor': 'top',
-          'text-allow-overlap': false,
-        },
-        paint: {
-          'text-color': '#1a1e29',
-          'text-halo-color': '#f5f7fa',
-          'text-halo-width': 2.0,
-        },
-      });
-
-      map.addLayer({
-        id: 'tram-stations-dot',
-        type: 'circle',
-        source: 'transit-stations',
-        filter: ['==', ['get', 'kind'], 'tram'],
-        minzoom: 12.4,
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 2.5, 15, 4.2],
-          'circle-color': '#f5f7fa',
-          'circle-stroke-color': '#1a1e29',
-          'circle-stroke-width': 1.8,
-        },
-      });
-
-      map.addLayer({
-        id: 'tram-stations-label',
-        type: 'symbol',
-        source: 'transit-stations',
-        filter: ['==', ['get', 'kind'], 'tram'],
-        minzoom: 13.6,
-        layout: {
-          'text-field': ['get', 'name'],
-          'text-font': ['Noto Sans Regular'],
-          'text-size': 11,
-          'text-offset': [0, 1.15],
-          'text-anchor': 'top',
-          'text-allow-overlap': false,
-        },
-        paint: {
-          'text-color': '#1a1e29',
-          'text-halo-color': '#f5f7fa',
-          'text-halo-width': 1.8,
-        },
-      });
-
-      // Invisible expanded hit targets for stations so touch taps succeed reliably
-      map.addLayer({
-        id: 'rail-stations-hit',
-        type: 'circle',
-        source: 'transit-stations',
-        filter: ['==', ['get', 'kind'], 'rail'],
-        minzoom: 9.8,
-        paint: {
-          'circle-radius': 20,
-          'circle-opacity': 0,
-        },
-      });
-
-      map.addLayer({
-        id: 'tram-stations-hit',
-        type: 'circle',
-        source: 'transit-stations',
-        filter: ['==', ['get', 'kind'], 'tram'],
-        minzoom: 12.4,
-        paint: {
-          'circle-radius': 18,
-          'circle-opacity': 0,
-        },
-      });
-
-      // Invisible hit targets synced with 3D vehicles (48px touch diameter)
-      map.addSource(VEHICLE_HITS_SOURCE_ID, {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-
-      map.addLayer({
-        id: 'vehicle-hits-layer',
-        type: 'circle',
-        source: VEHICLE_HITS_SOURCE_ID,
-        paint: {
-          'circle-radius': 24,
-          'circle-opacity': 0,
-        },
-      });
-
-      map.on('mouseenter', 'vehicle-hits-layer', () => {
-        map.getCanvas().style.cursor = 'pointer';
-      });
-      map.on('mouseleave', 'vehicle-hits-layer', () => {
-        map.getCanvas().style.cursor = '';
-      });
-      map.on('click', 'vehicle-hits-layer', (e) => {
-        const id = e.features?.[0]?.properties?.id;
-        if (typeof id === 'string') onSelectVehicle(id);
-      });
-
-      const stationLayers = [
-        'rail-stations-hit',
-        'tram-stations-hit',
-        'rail-stations-dot',
-        'rail-stations-label',
-        'tram-stations-dot',
-        'tram-stations-label',
-      ];
-      for (const layerId of stationLayers) {
-        map.on('mouseenter', layerId, () => {
-          map.getCanvas().style.cursor = 'pointer';
-        });
-        map.on('mouseleave', layerId, () => {
-          map.getCanvas().style.cursor = '';
-        });
+    }
+    map.getCanvas().style.cursor = vehicle || station ? 'pointer' : '';
+  });
+  map.on('mouseout', ({ originalEvent }) => {
+    if (originalEvent.relatedTarget instanceof Node && popup.getElement()?.contains(originalEvent.relatedTarget)) return;
+    clearHover();
+  });
+  map.on('movestart', clearHover);
+  map.on('touchstart', clearHover);
+  map.on('click', ({ point }) => {
+    clearHover();
+    const vehicle = vehicleAt(point);
+    if (vehicle) {
+      onSelectVehicle(vehicle);
+      return;
+    }
+    const stationLabel = map.queryRenderedFeatures(point, { layers: ['rail-stations-label'] })[0];
+    if (typeof stationLabel?.id === 'number' && stations[stationLabel.id]) {
+      onSelectStation(stations[stationLabel.id]);
+      return;
+    }
+    // 小さな点の周囲もタップできるようにし、近接する電停は画面上で最も近い方を選ぶ。
+    const radius = 18;
+    const features = map.queryRenderedFeatures(
+      [[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]],
+      { layers: stationLayers },
+    );
+    let nearest: TransitStation | undefined;
+    let minDistance = Infinity;
+    for (const { id } of features) {
+      const station = typeof id === 'number' ? stations[id] : undefined;
+      if (!station) continue;
+      const distance = map.project(stationPosition(station)).dist(point);
+      if (distance < minDistance) {
+        nearest = station;
+        minDistance = distance;
       }
+    }
+    if (nearest) onSelectStation(nearest);
+    else onEmptyMapClick?.();
+  });
+}
 
-      map.on('click', (e) => {
-        const vehicleHits = map.queryRenderedFeatures(e.point, { layers: ['vehicle-hits-layer'] });
-        if (vehicleHits.length > 0) return;
-        const stationHits = map.queryRenderedFeatures(e.point, { layers: stationLayers });
-        if (stationHits.length > 0) {
-          const feat = stationHits[0];
-          const name = feat?.properties?.name;
-          const kind = feat?.properties?.kind;
-          if (typeof name === 'string' && feat?.geometry.type === 'Point') {
-            const [lng, lat] = feat.geometry.coordinates as [number, number];
-            onSelectStation({ name, lng, lat, kind: kind === 'tram' ? 'tram' : 'rail' });
-            return;
-          }
-        }
-        onEmptyMapClick?.();
-      });
-
-      const lighting = new MapLightingController(map);
-
-      const handle: ToyamaMapHandle = {
-        map,
-        setBuildings3dEnabled(enabled: boolean) {
-          if (map.getLayer(BUILDINGS_3D_LAYER_ID)) {
-            map.setLayoutProperty(BUILDINGS_3D_LAYER_ID, 'visibility', enabled ? 'visible' : 'none');
-          }
-        },
-        setMountains3dEnabled(enabled: boolean) {
-          map.setTerrain(enabled ? { source: TATEYAMA_DEM_SOURCE_ID, exaggeration: 1.55 } : null);
-          if (map.getLayer(TATEYAMA_HILLSHADE_LAYER_ID)) {
-            map.setLayoutProperty(TATEYAMA_HILLSHADE_LAYER_ID, 'visibility', enabled ? 'visible' : 'none');
-          }
-        },
-        setLighting(phase: LightingPhase) {
-          lighting.apply(phase);
-        },
-        setLineFilter(visibleLines: Set<string>) {
-          const expr: maplibregl.FilterSpecification = ['in', ['get', 'line'], ['literal', [...visibleLines]]];
-          map.setFilter('rail-tracks-casing', expr);
-          map.setFilter('rail-tracks-line', expr);
-          map.setFilter('bus-routes-line', expr);
-          map.setFilter('flight-routes-line', expr);
-        },
-        updateHitPoints(vehicles: ActiveVehicle[]) {
-          const src = map.getSource(VEHICLE_HITS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-          if (!src) return;
-          src.setData({
-            type: 'FeatureCollection',
-            features: vehicles.map((v) => ({
-              type: 'Feature',
-              properties: { id: v.id },
-              geometry: { type: 'Point', coordinates: [v.lng, v.lat] },
-            })),
-          });
-        },
-        flyToPreset(key: ViewPresetKey) {
-          const p = VIEW_PRESETS[key];
-          map.flyTo({ center: p.center, zoom: p.zoom, pitch: p.pitch, bearing: p.bearing, duration: 900 });
-        },
-        flyToPoint(lng: number, lat: number, zoom = 14.8) {
-          map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom), duration: 800 });
-        },
-      };
-
-      resolve(handle);
+function waitForInitialMap(map: mapboxgl.Map, onAuthorizationError: () => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let loading = true;
+    let styleLoaded = false;
+    let warned = false;
+    map.once('style.load', () => { styleLoaded = true; });
+    map.once('load', () => {
+      loading = false;
+      resolve();
+    });
+    map.on('error', (event) => {
+      const { error } = event;
+      // セッション認証が後から取り消された場合、SDK は HTTP ステータスを付けずに通知する。
+      if (('status' in error && (error.status === 401 || error.status === 403))
+          || error.message.startsWith('A valid Mapbox access token is required to use Mapbox GL JS.')) {
+        if (loading) reject(new MapboxAuthorizationError());
+        else onAuthorizationError();
+        return;
+      }
+      if (loading && !styleLoaded && !('tile' in event) && !('sourceId' in event)) {
+        reject(new Error('地図スタイルを読み込めませんでした。'));
+        return;
+      }
+      // SDK のエラーにはトークン付き URL が入るため、個別のタイル失敗は固定文で通知する。
+      if (!warned) {
+        warned = true;
+        console.warn('一部の地図データを読み込めませんでした。');
+      }
     });
   });
 }
 
+function setTerrainEnabled(map: mapboxgl.Map, enabled: boolean): void {
+  if (enabled && !map.getSource(TERRAIN_SOURCE_ID)) {
+    map.addSource(TERRAIN_SOURCE_ID, {
+      type: 'raster-dem',
+      url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
+      tileSize: 512,
+      maxzoom: 14,
+    });
+  }
+  map.setTerrain(enabled ? { source: TERRAIN_SOURCE_ID, exaggeration: 1 } : null);
+}
+
 // Google Earth-style middle-mouse-button drag to orbit (bearing) and tilt (pitch)
-function attachMiddleDragOrbit(map: maplibregl.Map): void {
+function attachMiddleDragOrbit(map: mapboxgl.Map): void {
   const target = map.getCanvasContainer();
   let dragging = false;
   let startX = 0;

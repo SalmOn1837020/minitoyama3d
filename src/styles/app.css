@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: Wayfind (deal 1/3, seed mini-toyama-real-time-tram-0291·eb209785·2026-12-06·r0)
- * nav: top bar with progressive-disclosure settings and mobile thumb-zone bottom sheet · signature: full-viewport 3D Toyama transit map with Tateyama terrain · states: loading, empty, error, full · wayfind: platform
+ * nav: top bar with progressive-disclosure settings and mobile thumb-zone bottom sheet · signature: full-viewport 3D Toyama transit map on Mapbox Standard · states: loading, empty, error, full · wayfind: platform
  * axes: light/mono/cool · posture: committed · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: R, mobile sheet transition with map controls */
 /* Hallmark · waive 64 · theme wayfind uses Chivo Mono throughout · Mono is the transit departure-board material in Wayfind */
@@ -14,7 +14,7 @@ body {
 .app-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: 100%;
   max-width: 100%;
   height: 100vh;
@@ -347,6 +347,33 @@ body {
   z-index: var(--z-base);
 }
 
+.station-name-popup {
+  pointer-events: auto;
+}
+
+.station-name-popup .mapboxgl-popup-content {
+  padding: 0;
+  border: var(--rule-bar) solid var(--color-ink);
+  border-radius: var(--radius-card);
+  background: var(--color-paper-3);
+  color: var(--color-ink);
+}
+
+.station-name-popup .mapboxgl-popup-tip {
+  display: none;
+}
+
+.station-name-popup button {
+  display: block;
+  padding: var(--space-2xs) var(--space-xs);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: var(--text-xs);
+  font-weight: 800;
+  cursor: pointer;
+}
+
 .noscript-notice {
   position: absolute;
   inset: var(--space-md);
@@ -465,7 +492,7 @@ body {
   top: var(--space-md);
   left: var(--space-md);
   width: 324px;
-  max-height: calc(100% - var(--space-xl));
+  max-height: calc(100% - var(--space-md) - var(--space-xl));
   display: flex;
   flex-direction: column;
   border: var(--rule-bar) solid var(--color-ink);
@@ -877,7 +904,7 @@ body {
 .line-swatch[data-line="manyosen"] { background: var(--color-line-manyosen); }
 .line-swatch[data-line="chitetsu_bus"] { background: var(--color-line-chitetsu-bus); }
 .line-swatch[data-line="sekaiisan_bus"] { background: var(--color-line-sekaiisan-bus); }
-.line-swatch[data-line="maidohaya_bus"] { background: var(--color-line-maidohaya-bus); }
+.line-swatch[data-line="maidohaya_bus"] { background: var(--color-line-maidohaya_bus); }
 
 .line-name-row {
   display: flex;
@@ -1156,18 +1183,14 @@ body {
 }
 
 .map-credits {
-  position: absolute;
-  right: var(--space-sm);
-  bottom: var(--space-sm);
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
+  gap: 0 var(--space-xs);
   padding: var(--space-2xs) var(--space-xs);
-  border: var(--rule-hair) solid var(--color-ink);
-  background: var(--color-scrim);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper);
   color: var(--color-ink-2);
   font-size: var(--text-xs);
-  z-index: var(--z-raised);
 }
 
 .map-credits span {
@@ -1195,8 +1218,7 @@ body {
   .brand-sub,
   .topbar-controls,
   .topbar-panel-btn,
-  .clock-service,
-  .map-credits {
+  .clock-service {
     display: none;
   }
 
@@ -1224,20 +1246,28 @@ body {
     overflow-y: auto;
   }
 
-  /* Move MapLibre zoom & compass into right-hand thumb zone above the peek sheet */
-  .stage .maplibregl-ctrl-top-right {
+  /* Keep Mapbox logo & attribution visible above the peek sheet, and move zoom/compass into right thumb zone */
+  .stage .mapboxgl-ctrl-bottom-left,
+  .stage .mapboxgl-ctrl-bottom-right {
+    bottom: 112px;
+    transition: opacity var(--dur-short) var(--ease-out);
+  }
+
+  .stage .mapboxgl-ctrl-top-right {
     top: auto;
-    bottom: calc(126px + env(safe-area-inset-bottom));
+    bottom: 148px;
     right: var(--space-xs);
     transition: opacity var(--dur-short) var(--ease-out);
   }
 
-  .stage:has(.ops-panel:not([data-sheet="peek"])) .maplibregl-ctrl-top-right {
+  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-top-right,
+  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-bottom-left,
+  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-bottom-right {
     opacity: 0;
     pointer-events: none;
   }
 
-  .maplibregl-ctrl-group button {
+  .mapboxgl-ctrl-group button {
     width: 40px;
     height: 40px;
   }
@@ -1251,13 +1281,13 @@ body {
   .follow-bar {
     left: var(--space-xs);
     right: var(--space-xs);
-    bottom: calc(122px + env(safe-area-inset-bottom));
+    bottom: 116px;
     transform: none;
     max-width: none;
   }
 
   .toast {
-    bottom: calc(128px + env(safe-area-inset-bottom));
+    bottom: 122px;
     width: calc(100% - var(--space-md));
     text-align: center;
   }
@@ -1275,7 +1305,6 @@ body {
     border-left: 0;
     border-right: 0;
     border-bottom: 0;
-    padding-bottom: env(safe-area-inset-bottom);
     transform: translateY(var(--sheet-drag-y, 0px));
     transition: max-height var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
     overscroll-behavior: contain;
@@ -1286,7 +1315,7 @@ body {
   }
 
   .ops-panel[data-sheet="peek"] {
-    max-height: calc(116px + env(safe-area-inset-bottom));
+    max-height: 108px;
   }
 
   .ops-panel[data-sheet="peek"] .sheet-body {
@@ -1294,11 +1323,11 @@ body {
   }
 
   .ops-panel[data-sheet="half"] {
-    max-height: 58dvh;
+    max-height: 56dvh;
   }
 
   .ops-panel[data-sheet="full"] {
-    max-height: 85dvh;
+    max-height: 82dvh;
   }
 
   .sheet-handle {
@@ -1437,5 +1466,18 @@ body {
 
   .board-dest span:last-child {
     overflow-wrap: anywhere;
+  }
+
+  /* Keep required map/transit credits visible in a compact single-row strip on mobile */
+  .map-credits {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+    padding: var(--space-2xs) var(--space-xs) max(var(--space-2xs), env(safe-area-inset-bottom));
+  }
+
+  .map-credits::-webkit-scrollbar {
+    display: none;
   }
 }

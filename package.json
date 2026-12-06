@@ -11,18 +11,20 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "deploy": "cf deploy",
-    "test": "node --experimental-strip-types --test src/transit/engine.test.ts src/ui/bottomSheet.test.ts"
+    "test": "node --experimental-strip-types --test \"src/**/*.test.ts\" \"scripts/*.test.mjs\""
   },
   "dependencies": {
-    "maplibre-gl": "^5.3.0",
+    "mapbox-gl": "^3.36.1",
     "pbf": "^4.0.1",
     "three": "^0.175.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.0-rc.9",
+    "@types/geojson": "^7946.0.16",
     "@types/three": "^0.175.0",
     "cf": "^1.0.0-rc.7",
     "typescript": "^5.8.2",
-    "vite": "^7.3.8"
+    "vite": "^7.3.8",
+    "zod": "^4.6.7"
   }
 }

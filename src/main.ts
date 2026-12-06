@@ -1,5 +1,10 @@
-import 'maplibre-gl/dist/maplibre-gl.css';
-import { createToyamaMap, type ViewPresetKey } from './map/createMap';
+import 'mapbox-gl/dist/mapbox-gl.css';
+import {
+  createToyamaMap,
+  MapboxAuthorizationError,
+  type ToyamaMapHandle,
+  type ViewPresetKey,
+} from './map/createMap';
 import { resolveLightingPhase, type LightingMode } from './map/lighting';
 import { TramLayer } from './render/TramLayer';
 import {
@@ -22,6 +27,8 @@ import {
   type TransitStation,
 } from './transit/engine';
 
+const MAPBOX_AUTH_MESSAGE =
+  'Mapbox の認証に失敗しました。公開トークンの権限と、このサイトが許可 URL に含まれているかを確認してください。';
 const POLL_MS = 15_000;
 const DELAY_THRESHOLD_SEC = 180;
 const HINT_STORAGE_KEY = 'minitoyama3d_hint_dismissed';
@@ -160,6 +167,56 @@ async function boot(): Promise<void> {
   const mobileMq = window.matchMedia('(max-width: 60rem)');
   const isMobile = (): boolean => mobileMq.matches;
 
+  let panelOpen = true;
+  let sheetState: SheetState = 'peek';
+  let settingsOpen = false;
+  let hasMapError = false;
+
+  function updatePanelUi(): void {
+    opsPanelEl.classList.toggle('is-collapsed', !panelOpen);
+    btnTogglePanel.classList.toggle('is-active', panelOpen);
+    btnTogglePanel.setAttribute('aria-expanded', String(panelOpen));
+    btnTogglePanel.textContent = panelOpen ? 'パネル' : 'パネル表示';
+  }
+
+  function setSheetState(next: SheetState): void {
+    sheetState = next;
+    opsPanelEl.dataset.sheet = next;
+    sheetHandleEl.setAttribute('aria-expanded', String(next !== 'peek'));
+    sheetToggleLabelEl.textContent = next === 'peek' ? 'メニューを開く ▲' : '閉じる ▼';
+  }
+
+  attachBottomSheetGestures(
+    sheetHandleEl,
+    opsPanelEl,
+    () => sheetState,
+    (next) => setSheetState(next),
+    isMobile,
+  );
+
+  function showMapError(message: string): void {
+    if (hasMapError) return;
+    hasMapError = true;
+    panelOpen = true;
+    updatePanelUi();
+    if (isMobile()) setSheetState('half');
+    sheetBodyEl.scrollTop = 0;
+    sheetBodyEl.prepend(stateBannerEl);
+    stateBannerEl.hidden = false;
+    stateBannerEl.className = 'state-banner is-error';
+    stateBannerEl.textContent = message;
+    feedStatusEl.textContent = '地図を表示できません';
+    sheetSummaryEl.textContent = '地図を表示できません';
+  }
+
+  const accessToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
+  if (!accessToken) {
+    showMapError(
+      'Mapbox の公開トークンが未設定です。VITE_MAPBOX_ACCESS_TOKEN を設定し、開発サーバーを再起動するか、アプリを再ビルドしてください。',
+    );
+    return;
+  }
+
   const initial = parseShareState(window.location.search);
   let liveMode = initial.liveMode;
   let activeView: ViewPresetKey = initial.view;
@@ -167,9 +224,6 @@ async function boot(): Promise<void> {
   let weatherMode: WeatherMode = initial.weather;
   let buildings3dEnabled = initial.buildings3d;
   let mountains3dEnabled = initial.mountains3d;
-  let panelOpen = true;
-  let sheetState: SheetState = 'peek';
-  let settingsOpen = false;
   let delayedOnly = false;
   let simSpeed = 10;
   let liveWeather: LiveWeather | null = null;
@@ -207,21 +261,6 @@ async function boot(): Promise<void> {
     mapHintEl.hidden = false;
   }
   btnDismissHint.addEventListener('click', dismissHint);
-
-  function setSheetState(next: SheetState): void {
-    sheetState = next;
-    opsPanelEl.dataset.sheet = next;
-    sheetHandleEl.setAttribute('aria-expanded', String(next !== 'peek'));
-    sheetToggleLabelEl.textContent = next === 'peek' ? 'メニューを開く ▲' : '閉じる ▼';
-  }
-
-  attachBottomSheetGestures(
-    sheetHandleEl,
-    opsPanelEl,
-    () => sheetState,
-    (next) => setSheetState(next),
-    isMobile,
-  );
 
   function setSettingsOpen(open: boolean): void {
     settingsOpen = open;
@@ -345,20 +384,36 @@ async function boot(): Promise<void> {
     }
   }
 
-  const mapHandle = await createToyamaMap(
-    mapEl,
-    dataset,
-    {
-      view: activeView,
-      camera: initial.camera,
-      buildings3d: buildings3dEnabled,
-      mountains3d: mountains3dEnabled,
-    },
-    selectVehicle,
-    selectStation,
-    handleEmptyMapClick,
-  );
-  mapHandle.map.addLayer(vehicleLayer);
+  let mapHandle: ToyamaMapHandle;
+  try {
+    const initialTime = getJstParts(liveMode ? Date.now() : simEpochMs);
+    mapHandle = await createToyamaMap(
+      mapEl,
+      dataset,
+      {
+        accessToken,
+        onAuthorizationError: () => showMapError(MAPBOX_AUTH_MESSAGE),
+        view: activeView,
+        camera: initial.camera,
+        buildings3d: buildings3dEnabled,
+        mountains3d: mountains3dEnabled,
+        lightingPhase: resolveLightingPhase(lightMode, initialTime.secOfDay),
+      },
+      (point) => vehicleLayer.vehicleAt(point),
+      selectVehicle,
+      selectStation,
+      handleEmptyMapClick,
+    );
+    vehicleLayer.setRailDiagram(mapHandle.railDiagram);
+    mapHandle.map.addLayer(vehicleLayer);
+  } catch (error) {
+    showMapError(
+      error instanceof MapboxAuthorizationError
+        ? MAPBOX_AUTH_MESSAGE
+        : '地図を読み込めませんでした。ネットワーク接続とブラウザーの WebGL 2 対応を確認して、再読み込みしてください。',
+    );
+    return;
+  }
 
   // Cancel camera follow immediately when the user manually drags the map
   mapHandle.map.on('dragstart', () => {
@@ -393,13 +448,6 @@ async function boot(): Promise<void> {
 
   function syncUrl(): void {
     window.history.replaceState({}, '', buildCurrentShareUrl(false));
-  }
-
-  function updatePanelUi(): void {
-    opsPanelEl.classList.toggle('is-collapsed', !panelOpen);
-    btnTogglePanel.classList.toggle('is-active', panelOpen);
-    btnTogglePanel.setAttribute('aria-expanded', String(panelOpen));
-    btnTogglePanel.textContent = panelOpen ? 'パネル' : 'パネル表示';
   }
 
   function updateModeUi(): void {
@@ -949,6 +997,26 @@ async function boot(): Promise<void> {
     }
   });
 
+  function updateServiceBanner(): void {
+    if (hasMapError) return;
+    if (liveMode && rtError) {
+      stateBannerEl.hidden = false;
+      stateBannerEl.className = 'state-banner is-error';
+      stateBannerEl.textContent = `リアルタイム配信へ接続できません（${rtError}）。時刻表ベースで表示しています。`;
+    } else if (delayedOnly && displayedVehicles.length === 0) {
+      stateBannerEl.hidden = false;
+      stateBannerEl.className = 'state-banner';
+      stateBannerEl.textContent = '現在3分以上遅れている車両はありません。「遅延のみ」を解除すると全車両を表示します。';
+    } else if (displayedVehicles.length === 0) {
+      stateBannerEl.hidden = false;
+      stateBannerEl.className = 'state-banner';
+      stateBannerEl.textContent =
+        '現在表示中の系統で運行している車両はありません。営業時間外の場合は「時刻再生」で運行の様子を確認できます。';
+    } else {
+      stateBannerEl.hidden = true;
+    }
+  }
+
   btnBuildings.classList.toggle('is-active', buildings3dEnabled);
   btnBuildings.setAttribute('aria-pressed', String(buildings3dEnabled));
   btnMountains.classList.toggle('is-active', mountains3dEnabled);
@@ -1046,24 +1114,8 @@ async function boot(): Promise<void> {
         el.textContent = String(counts.get(code) ?? 0);
       }
 
-      if (liveMode && rtError) {
-        stateBannerEl.hidden = false;
-        stateBannerEl.className = 'state-banner is-error';
-        stateBannerEl.textContent = `リアルタイム配信へ接続できません（${rtError}）。時刻表ベースで表示しています。`;
-      } else if (delayedOnly && displayedVehicles.length === 0) {
-        stateBannerEl.hidden = false;
-        stateBannerEl.className = 'state-banner';
-        stateBannerEl.textContent = '現在3分以上遅れている車両はありません。「遅延のみ」を解除すると全車両を表示します。';
-      } else if (displayedVehicles.length === 0) {
-        stateBannerEl.hidden = false;
-        stateBannerEl.className = 'state-banner';
-        stateBannerEl.textContent =
-          '現在表示中の系統で運行している車両はありません。営業時間外の場合は「時刻再生」で運行の様子を確認できます。';
-      } else {
-        stateBannerEl.hidden = true;
-      }
+      updateServiceBanner();
 
-      mapHandle.updateHitPoints(displayedVehicles);
       if (selectedId) {
         renderDetail();
         updateFollowUi();

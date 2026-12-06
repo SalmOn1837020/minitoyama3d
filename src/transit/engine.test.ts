@@ -11,8 +11,8 @@ import {
   snapToShape,
   type ToyamaDataset,
 } from './engine.ts';
-import { resolveLightingPhase } from '../map/lighting.ts';
-import { clampPlainElevation, sanitizeElevationGrid } from '../map/flatPlainDem.ts';
+import { getBasemapConfig, resolveLightingPhase } from '../map/lighting.ts';
+import { vehicleModelAltitude } from '../render/TramLayer.ts';
 import { classifyWmoCode } from '../render/WeatherOverlay.ts';
 import { buildShareUrl, parseShareState } from '../ui/shareState.ts';
 
@@ -116,7 +116,8 @@ test('multi-feed GTFS-RT snaps Manyosen live vehicle onto track and deduplicates
 test('all major Toyama railway tracks have high-density OSM curve vertices without U-turn bloat', () => {
   const expected: Array<[string, number, number, number]> = [
     ['rail:shinkansen_fwd', 120, 48_000, 58_000],
-    ['rail:ainokaze_fwd', 300, 85_000, 105_000],
+    // 事業者の運賃表における泊〜石動の営業キロは83.9 km。
+    ['rail:ainokaze_fwd', 300, 83_600, 84_200],
     ['rail:jr_takayama_fwd', 150, 34_000, 40_000],
     ['rail:jr_himi_fwd', 90, 15_000, 19_000],
     ['rail:jr_johana_fwd', 120, 27_000, 33_000],
@@ -130,6 +131,67 @@ test('all major Toyama railway tracks have high-density OSM curve vertices witho
     assert.ok(s.coords.length >= minPts, `${shapeId} has only ${s.coords.length} pts (expected >= ${minPts})`);
     assert.ok(s.length >= minLen && s.length <= maxLen, `${shapeId} length ${s.length}m out of [${minLen}, ${maxLen}]`);
   }
+});
+
+test('railway station chainage follows the correct platforms in both directions', () => {
+  for (const id of ['ainokaze', 'jr_himi', 'jr_johana', 'chitetsu_main']) {
+    const fwd = dataset.trips.find((t) => t.shapeId === `rail:${id}_fwd`)!;
+    const rev = dataset.trips.find((t) => t.shapeId === `rail:${id}_rev`)!;
+    const shape = dataset.shapes[fwd.shapeId];
+    for (const [i, stop] of fwd.stops.entries()) {
+      const opposite = rev.stops[rev.stops.length - 1 - i];
+      assert.equal(opposite[3], stop[3]);
+      assert.equal(stop[2] + opposite[2], shape.length);
+      if (i > 0) assert.ok(stop[2] > fwd.stops[i - 1][2], dataset.stopNames[stop[3]]);
+    }
+  }
+  const trip = dataset.trips.find((t) => t.shapeId === 'rail:ainokaze_fwd')!;
+  const kosugi = trip.stops.find((s) => dataset.stopNames[s[3]] === '小杉')!;
+  const point = pointAlongShape(dataset.shapes[trip.shapeId].coords, shapeIndex.get(trip.shapeId)!, kosugi[2]);
+  assert.ok(Math.hypot((point.lng - 137.09257) * 89_300, (point.lat - 36.72074) * 111_000) < 30);
+  assert.ok(dataset.stations.some((s) => s.name === '小杉' && Math.abs(s.lng - point.lng) < 0.0001));
+});
+
+test('the bus map covers every scheduled shape, with shared edges drawn once per operator', () => {
+  function edges(coords: [number, number][]) {
+    return coords.slice(1).map((end, i) => [coords[i].join(','), end.join(',')].sort().join(';'));
+  }
+  for (const line of dataset.lines.filter((line) => line.vehicleType === 'bus')) {
+    const rendered = dataset.lineTracks[line.code].flatMap(edges);
+    const shapeIds = new Set(dataset.trips.filter((trip) => trip.line === line.code).map((trip) => trip.shapeId));
+    const needed = new Set([...shapeIds].flatMap((id) => edges(dataset.shapes[id].coords)));
+    assert.equal(new Set(rendered).size, rendered.length, line.code);
+    assert.deepEqual(new Set(rendered), needed, line.code);
+  }
+});
+
+test('鉄道の停車位置には所属路線の駅点があり、離れたホームは別々に表示される', () => {
+  const platforms = dataset.stations.filter((s) => s.kind === 'rail');
+  const checked = new Set<string>();
+  for (const trip of dataset.trips) {
+    if (!trip.shapeId.endsWith('_fwd') || !trip.shapeId.startsWith('rail:') || checked.has(trip.shapeId)) continue;
+    checked.add(trip.shapeId);
+    for (const [, , distance, nameId] of trip.stops) {
+      const name = dataset.stopNames[nameId];
+      const point = pointAlongShape(dataset.shapes[trip.shapeId].coords, shapeIndex.get(trip.shapeId)!, distance);
+      const matches = platforms.filter((s) => s.name === name && s.lines?.includes(trip.line));
+      assert.ok(matches.some((s) =>
+        Math.hypot((s.lng - point.lng) * 89_300, (s.lat - point.lat) * 111_000) <= 25), `${trip.line}/${name}`);
+    }
+  }
+  assert.deepEqual(platforms.filter((s) => s.name === '新高岡').map((s) => s.lines).sort(),
+    [['jr_johana'], ['shinkansen']]);
+  assert.deepEqual(platforms.find((s) => s.name === '富山' && s.lines?.includes('ainokaze'))?.lines?.slice().sort(),
+    ['ainokaze', 'jr_takayama']);
+});
+
+test('新高岡ではホームを分けても発車案内に城端線と新幹線の両方が載る', () => {
+  const departures = computeStationDepartures({
+    dataset, lineByCode, stationName: '新高岡', epochMs: Date.parse('2026-06-08T08:00:00+09:00'),
+    rt: null, liveMode: false, visibleLines: allLines, limit: 40,
+  });
+  assert.ok(departures.some((departure) => departure.line === 'jr_johana'));
+  assert.ok(departures.some((departure) => departure.line === 'shinkansen'));
 });
 
 test('resolveLightingPhase maps Toyama JST hours to dawn, day, sunset, and night and vehicles include upcomingStops', () => {
@@ -195,33 +257,38 @@ test('computeStationDepartures returns sorted departures with live delay applied
   assert.equal(shifted.depSec, deps[0].depSec + 300);
 });
 
-test('flat-plain DEM clamps Toyama plain to 0m while preserving Tateyama peaks, and Toyama flights climb smoothly', () => {
-  // Plain elevations (Iwasehama 2m, Toyama Station 10m, Airport 26m, Takaoka 10m, Tateyama town 110m) must stay 0m
-  assert.equal(clampPlainElevation(2), 0);
-  assert.equal(clampPlainElevation(10), 0);
-  assert.equal(clampPlainElevation(180), 0);
-  // Corrupt Terrarium NoData spike (32,767m) must clamp to 0m
-  assert.equal(clampPlainElevation(32767), 0);
-  // Mt. Tateyama peak (3,015m) stays dramatic 3D alpine relief
-  assert.ok(clampPlainElevation(3015) > 2700, 'Expected Tateyama peak > 2700m after plain clamp');
+test('vehicles use the rendered Mapbox terrain elevation and retain their own height above it', () => {
+  assert.equal(vehicleModelAltitude({ vehicleType: 'tram', altitudeMeters: 0 }, 17), 17.6);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'bus', altitudeMeters: 0 }, null), 0.6);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'rail', altitudeMeters: 0 }, 1300), 1300.6);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'shinkansen', altitudeMeters: 0 }, 10), 18.5);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'flight', altitudeMeters: 0 }, 24), 25.5);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'flight', altitudeMeters: 1200 }, 24), 1225.5);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'flight', altitudeMeters: 1200 }, undefined), 1201.5);
+});
 
-  // Ashiarai-gata Lanczos ringing grid: NoData spike + negative trough + positive ringing lobes all flatten to 0m
-  const grid = new Float32Array(11 * 11).fill(2);
-  grid[5 * 11 + 5] = 32767;
-  grid[5 * 11 + 4] = -3232;
-  grid[5 * 11 + 3] = 645;
-  grid[5 * 11 + 7] = 702;
-  const sanitized = sanitizeElevationGrid(grid, 11, 11);
-  for (let i = 0; i < sanitized.length; i++) {
-    assert.equal(sanitized[i], 0, `Expected Ashiarai-gata spike/ringing pixel ${i} to be 0m, got ${sanitized[i]}`);
+test('each lighting phase keeps the map uncluttered and respects the 3D buildings toggle', () => {
+  for (const phase of ['dawn', 'day', 'sunset', 'night'] as const) {
+    for (const buildings of [false, true]) {
+      const config = getBasemapConfig(phase, buildings);
+      assert.equal(config.lightPreset, phase === 'sunset' ? 'dusk' : phase);
+      assert.equal(config.showPlaceLabels, false);
+      assert.equal(config.showPointOfInterestLabels, false);
+      assert.equal(config.showRoadLabels, false);
+      assert.equal(config.showTransitLabels, false);
+      assert.equal(config.show3dBuildings, buildings);
+      assert.equal(config.show3dLandmarks, buildings);
+    }
   }
+});
 
-  // Weather code classification
+test('WMO codes distinguish snow, rain, and clear weather', () => {
   assert.equal(classifyWmoCode(73, 0, 0).effect, 'snow');
   assert.equal(classifyWmoCode(61, 0, 1.2).effect, 'rain');
   assert.equal(classifyWmoCode(1, 0, 0).effect, 'clear');
+});
 
-  // Toyama Airport flight active at 08:06 JST (ANA314 departed 08:02) with positive altitude over Toyama Bay
+test('Toyama Airport flights climb and the dataset includes the World Heritage and Maidohaya buses', () => {
   const vehicles = computeActiveVehicles({
     dataset,
     shapeIndex,
