@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createStopProjector, optionalMeasure, polylineLength } from './stop-distances.mjs';
 import { railServices } from './rail-services.mjs';
 import { createTramTrackMatcher } from './tram-tracks.mjs';
-import { collectBusTracks, completeBusShape } from './bus-tracks.mjs';
+import { collectBusTracks, completeBusShape, matchBusBoardings } from './bus-tracks.mjs';
 
 const matchTramTrack = createTramTrackMatcher();
 const OUT_FILE = path.resolve('public/data/toyama.json');
@@ -184,8 +184,11 @@ function loadGtfsFeed({ dir, feedKey, includeStations, mapLine, completeShape })
   for (const [rawId, pts] of shapeGroups.entries()) {
     pts.sort((a, b) => a.seq - b.seq);
     const rawCoords = pts.map((p) => [p.lng, p.lat]);
-    const finalCoords = roundCoords(completeShape ? completeShape(rawId, rawCoords) : rawCoords);
-    projectByShape.set(rawId, createStopProjector(finalCoords, pts));
+    const boarding = feedKey === 'bus' ? matchBusBoardings(rawCoords) : undefined;
+    const coords = boarding?.path ?? rawCoords;
+    const finalCoords = roundCoords(completeShape ? completeShape(rawId, coords) : coords);
+    const project = createStopProjector(finalCoords, boarding?.relocateMeasurePoints(pts) ?? pts);
+    projectByShape.set(rawId, boarding ? (stops) => project(boarding.relocateStops(stops)) : project);
     shapes[`${feedKey}:${rawId}`] = { coords: finalCoords, length: polylineLength(finalCoords) };
   }
 
@@ -218,7 +221,7 @@ function loadGtfsFeed({ dir, feedKey, includeStations, mapLine, completeShape })
       const positions = stList.map((st) => {
         const info = stopById[st.stopId];
         if (!info) throw new Error(`停留所が存在しません: ${feedKey}/${t.trip_id}/${st.stopId}`);
-        return { ...info, measure: st.measure };
+        return { ...info, stopId: st.stopId, measure: st.measure };
       });
       distances = projectByShape.get(t.shape_id)(positions);
       stopPatternDistances.set(pattern, distances);
@@ -272,7 +275,7 @@ loadGtfsFeed({
   mapLine: () => 'manyosen',
 });
 
-// バスは事業者の shapes.txt の頂点を保持し、車両補間と表示の両方に使用する。
+// 乗り場への補正を含む同一形状を、車両の運行計算と路線の描画に使う。
 for (const [directory, feedKey, line] of [
   ['chitetsubus', 'bus', 'chitetsu_bus'],
   ['sekaiisan', 'sekaiisan', 'sekaiisan_bus'],

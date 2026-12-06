@@ -19,6 +19,8 @@ Mapbox アカウントでブラウザー用の公開トークン（`pk.` で始�
 
 広域では並走する鉄道・市内電車の表示間隔を広げ、分岐で徐々に実際の線路へ戻します。ズーム17以上では実座標を表示します。[Mini Tokyo 3D の路線生成](https://github.com/nagix/mini-tokyo-3d/blob/master/src/loader/features.js)・[ラインのオフセットに関するスライド](https://speakerdeck.com/nagix/gong-gong-jiao-tong-detatoapurizhi-zuo-mini-tokyo-3d-nochu-qi-zhi-zuo-guo-cheng-wozhen-rifan-ru?slide=20)
 
+黒崎から最勝寺に向かう便と、市民病院から黒部駅前に向かう便は、実車の位置記録と乗り場資料を照合しました。対象の進行方向・元の経路点・乗り場座標・出典は `data/bus/boarding-approaches.json` にあります。週次更新で対象区間の経路点が変わった場合は事業者の新しい経路を使います。[とやまロケーションシステム](https://buscatch.jp/rt3/unko_map.php?id=chitetsu&all=1)・[黒部市の公共交通オープンデータ](https://www.city.kurobe.toyama.jp/category/page.aspx?servno=10951)
+
 `npm run data:update` は GTFS を取得し、保存済みの軌道・道路データから配信用データを再生成します。`data/rail/` の軌道自体を更新する場合は、`node scripts/fetch-rail-osm.mjs --refresh` と `node scripts/fetch-tram-tracks.mjs` を実行してから `npm run data:build` を実行してください。鉄道の取込には `unzip` を使います。
 
 ## ビルドと検証
