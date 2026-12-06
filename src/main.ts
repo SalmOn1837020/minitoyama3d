@@ -46,6 +46,43 @@ function getEl<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+function registerPwa(installBtn: HTMLButtonElement): void {
+  if ('serviceWorker' in navigator) {
+    const reg = (): void => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    };
+    if (document.readyState === 'complete') reg();
+    else window.addEventListener('load', reg);
+  }
+
+  let deferredPrompt: BeforeInstallPromptEvent | null = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e as BeforeInstallPromptEvent;
+    installBtn.hidden = false;
+  });
+
+  installBtn.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    await deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === 'accepted') {
+      installBtn.hidden = true;
+      deferredPrompt = null;
+    }
+  });
+
+  window.addEventListener('appinstalled', () => {
+    installBtn.hidden = true;
+    deferredPrompt = null;
+  });
+}
+
 async function boot(): Promise<void> {
   const mapEl = getEl<HTMLDivElement>('map');
   const weatherCanvasEl = getEl<HTMLCanvasElement>('weather-canvas');
@@ -68,7 +105,9 @@ async function boot(): Promise<void> {
   const btnBuildings = getEl<HTMLButtonElement>('btn-buildings');
   const btnMountains = getEl<HTMLButtonElement>('btn-mountains');
   const btnShare = getEl<HTMLButtonElement>('btn-share');
+  const btnInstall = getEl<HTMLButtonElement>('btn-install');
   const btnTogglePanel = getEl<HTMLButtonElement>('btn-toggle-panel');
+  registerPwa(btnInstall);
   const opsPanelEl = getEl<HTMLElement>('ops-panel');
   const btnRefresh = getEl<HTMLButtonElement>('btn-refresh');
   const btnAllLines = getEl<HTMLButtonElement>('btn-all-lines');

@@ -2,12 +2,20 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Mini Toyama 3D: 富山県 鉄道・路面電車・バス リアルタイム3Dマップ</title>
     <meta
       name="description"
       content="北陸新幹線・あいの風とやま鉄道・JR各線・富山地鉄・万葉線・路線バスを3D表示する富山県公共交通マップ。"
     />
+    <meta name="theme-color" content="#161a26" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Mini Toyama 3D" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -90,6 +98,9 @@
           </button>
           <button type="button" id="btn-share" class="action-btn" aria-label="現在の視点URLをコピー">
             URL共有
+          </button>
+          <button type="button" id="btn-install" class="action-btn" hidden aria-label="ホーム画面にアプリを追加">
+            アプリ追加
           </button>
         </nav>
       </header>

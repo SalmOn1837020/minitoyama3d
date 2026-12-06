@@ -942,7 +942,7 @@ body {
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-xs);
-    padding: var(--space-xs) var(--space-xs);
+    padding: max(var(--space-xs), env(safe-area-inset-top)) var(--space-xs) var(--space-xs);
   }
 
   .topbar-primary {
@@ -1008,7 +1008,7 @@ body {
 
   .ops-panel {
     top: auto;
-    bottom: var(--space-xs);
+    bottom: max(var(--space-xs), env(safe-area-inset-bottom));
     left: var(--space-xs);
     right: var(--space-xs);
     width: auto;

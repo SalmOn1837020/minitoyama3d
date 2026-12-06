@@ -1,0 +1,32 @@
+{
+  "name": "Mini Toyama 3D: 富山県リアルタイム公共交通3Dマップ",
+  "short_name": "Mini Toyama 3D",
+  "description": "北陸新幹線・あいの風とやま鉄道・JR各線・富山地鉄・万葉線・路線バス・富山きときと空港を3D表示する富山県公共交通マップ。",
+  "lang": "ja",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#161a26",
+  "theme_color": "#161a26",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
