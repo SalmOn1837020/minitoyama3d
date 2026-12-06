@@ -21,6 +21,14 @@ export interface TransitStation {
   lines?: string[];
 }
 
+export interface TrafficSignal {
+  id: string;
+  lng: number;
+  lat: number;
+  kind: 'tram' | 'bus';
+  name?: string;
+}
+
 export interface TransitShape {
   coords: [number, number][];
   length: number;
@@ -52,6 +60,7 @@ export interface ToyamaDataset {
   calendars: Record<string, CalendarRule>;
   lineTracks: Record<string, [number, number][][]>;
   stations: TransitStation[];
+  signals?: TrafficSignal[];
   shapes: Record<string, TransitShape>;
   trips: TransitTrip[];
 }
@@ -91,10 +100,64 @@ export interface ActiveVehicle {
   upcomingStops: UpcomingStop[];
   vehicleLabel: string;
   stopped: boolean;
+  waitingSignalId?: string;
+  waitingSignalName?: string;
 }
 
 const METERS_PER_LAT = 110970;
 const METERS_PER_LNG = 111320 * Math.cos((36.7 * Math.PI) / 180);
+const SIGNAL_CELL_DEG = 0.002;
+const SIGNAL_WAIT_RADIUS_M = 45;
+const STOP_EXCLUSION_M = 35;
+
+const signalGridCache = new WeakMap<TrafficSignal[], Map<string, TrafficSignal[]>>();
+
+function getSignalGrid(signals: TrafficSignal[]): Map<string, TrafficSignal[]> {
+  let grid = signalGridCache.get(signals);
+  if (!grid) {
+    grid = new Map();
+    for (const sig of signals) {
+      const key = `${Math.floor(sig.lng / SIGNAL_CELL_DEG)},${Math.floor(sig.lat / SIGNAL_CELL_DEG)}`;
+      let arr = grid.get(key);
+      if (!arr) {
+        arr = [];
+        grid.set(key, arr);
+      }
+      arr.push(sig);
+    }
+    signalGridCache.set(signals, grid);
+  }
+  return grid;
+}
+
+/** Find the closest traffic signal within `maxMeters` of `(lng, lat)` in O(1) average time. */
+export function findNearestSignal(
+  signals: TrafficSignal[] | undefined,
+  lng: number,
+  lat: number,
+  maxMeters = SIGNAL_WAIT_RADIUS_M,
+): { signal: TrafficSignal; distanceMeters: number } | null {
+  if (!signals || signals.length === 0) return null;
+  const grid = getSignalGrid(signals);
+  const cx = Math.floor(lng / SIGNAL_CELL_DEG);
+  const cy = Math.floor(lat / SIGNAL_CELL_DEG);
+  let best: TrafficSignal | null = null;
+  let bestDist = maxMeters;
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const arr = grid.get(`${cx + dx},${cy + dy}`);
+      if (!arr) continue;
+      for (const sig of arr) {
+        const d = Math.hypot((sig.lng - lng) * METERS_PER_LNG, (sig.lat - lat) * METERS_PER_LAT);
+        if (d <= bestDist) {
+          bestDist = d;
+          best = sig;
+        }
+      }
+    }
+  }
+  return best ? { signal: best, distanceMeters: bestDist } : null;
+}
 
 export function buildShapeIndex(shapes: Record<string, TransitShape>): Map<string, number[]> {
   const index = new Map<string, number[]>();
@@ -485,19 +548,47 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
             liveSpeedMps: v.speed,
             seqIdx,
           })
-        : projectLiveAlong(
-            trip,
-            lineMeta.vehicleType,
-            snapped.along,
-            anchorEpochMs,
-            epochMs,
-            v.status,
-            v.speed,
-            seqIdx,
-            stopTimeByIdx,
-          )
-      : { along: snapped.along, stopped: v.status === 1 };
+        : {
+            ...projectLiveAlong(
+              trip,
+              lineMeta.vehicleType,
+              snapped.along,
+              anchorEpochMs,
+              epochMs,
+              v.status,
+              v.speed,
+              seqIdx,
+              stopTimeByIdx,
+            ),
+            stationary: typeof v.speed === 'number' && v.speed < 0.8,
+          }
+      : { along: snapped.along, stopped: v.status === 1, stationary: typeof v.speed === 'number' && v.speed < 0.8 };
     const projectedPt = useSnapped ? pointAlongShape(shape.coords, cum, projected.along) : null;
+    const outLng = projectedPt ? projectedPt.lng : v.lng;
+    const outLat = projectedPt ? projectedPt.lat : v.lat;
+
+    // Recognize traffic-signal wait: road vehicle stationary away from transit stops near an OSM traffic signal
+    let waitingSignalId: string | undefined;
+    let waitingSignalName: string | undefined;
+    if (
+      (lineMeta.vehicleType === 'tram' || lineMeta.vehicleType === 'bus') &&
+      v.status !== 1 &&
+      projected.stationary &&
+      dataset.signals?.length
+    ) {
+      let minStopDist = Infinity;
+      for (const s of trip.stops) {
+        const d = Math.abs(projected.along - s[2]);
+        if (d < minStopDist) minStopDist = d;
+      }
+      if (minStopDist > STOP_EXCLUSION_M) {
+        const hit = findNearestSignal(dataset.signals, outLng, outLat, SIGNAL_WAIT_RADIUS_M);
+        if (hit) {
+          waitingSignalId = hit.signal.id;
+          waitingSignalName = hit.signal.name || '交差点信号';
+        }
+      }
+    }
 
     let currentStop = dataset.stopNames[trip.stops[0][3]] ?? '';
     let nextStop = dataset.stopNames[trip.stops[trip.stops.length - 1][3]] ?? '';
@@ -521,8 +612,8 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       vehicleType: lineMeta.vehicleType,
       color: lineMeta.color,
       headsign: trip.headsign,
-      lng: projectedPt ? projectedPt.lng : v.lng,
-      lat: projectedPt ? projectedPt.lat : v.lat,
+      lng: outLng,
+      lat: outLat,
       bearing: projectedPt
         ? projectedPt.bearing
         : typeof v.bearing === 'number' && v.bearing > 0
@@ -536,7 +627,8 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       nextStop,
       upcomingStops,
       vehicleLabel: v.label || v.vehicleId,
-      stopped: projected.stopped,
+      stopped: projected.stopped || Boolean(waitingSignalId),
+      ...(waitingSignalId ? { waitingSignalId, waitingSignalName } : {}),
     });
   }
 

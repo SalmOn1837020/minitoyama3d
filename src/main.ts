@@ -117,6 +117,7 @@ async function boot(): Promise<void> {
   const settingsPopoverEl = getEl<HTMLElement>('settings-popover');
   const btnBuildings = getEl<HTMLButtonElement>('btn-buildings');
   const btnMountains = getEl<HTMLButtonElement>('btn-mountains');
+  const btnSignals = getEl<HTMLButtonElement>('btn-signals');
   const btnShare = getEl<HTMLButtonElement>('btn-share');
   const btnInstall = getEl<HTMLButtonElement>('btn-install');
   const btnTogglePanel = getEl<HTMLButtonElement>('btn-toggle-panel');
@@ -226,6 +227,7 @@ async function boot(): Promise<void> {
   let weatherMode: WeatherMode = initial.weather;
   let buildings3dEnabled = initial.buildings3d;
   let mountains3dEnabled = initial.mountains3d;
+  let signalsEnabled = true;
   let delayedOnly = false;
   let simSpeed = 10;
   let liveWeather: LiveWeather | null = null;
@@ -617,11 +619,17 @@ async function boot(): Promise<void> {
     detailSwatchEl.dataset.line = v.line;
     detailTitleEl.textContent = lineByCode.get(v.line)?.name ?? v.line;
     detailHeadsignEl.textContent = v.headsign;
-    detailStopsEl.textContent = v.stopped ? `${v.currentStop} 停車中` : `${v.currentStop} → ${v.nextStop}`;
+    detailStopsEl.textContent =
+      v.stopped && !v.waitingSignalId ? `${v.currentStop} 停車中` : `${v.currentStop} → ${v.nextStop}`;
 
+    const signalTag = v.waitingSignalId
+      ? `<span class="signal-badge">信号待ち（${v.waitingSignalName ?? '交差点'}）</span>`
+      : '';
     if (v.delaySec >= 60) {
       const min = Math.round(v.delaySec / 60);
-      detailDelayEl.innerHTML = `<span class="delay-badge">+${min}分遅れ</span>`;
+      detailDelayEl.innerHTML = `${signalTag}<span class="delay-badge">+${min}分遅れ</span>`;
+    } else if (signalTag) {
+      detailDelayEl.innerHTML = `${signalTag}定刻どおり`;
     } else {
       detailDelayEl.textContent = '定刻どおり';
     }
@@ -843,6 +851,13 @@ async function boot(): Promise<void> {
     btnMountains.setAttribute('aria-pressed', String(mountains3dEnabled));
     mapHandle.setMountains3dEnabled(mountains3dEnabled);
     syncUrl();
+  });
+
+  btnSignals.addEventListener('click', () => {
+    signalsEnabled = !signalsEnabled;
+    btnSignals.classList.toggle('is-active', signalsEnabled);
+    btnSignals.setAttribute('aria-pressed', String(signalsEnabled));
+    mapHandle.setSignalsEnabled(signalsEnabled);
   });
 
   btnSettings.addEventListener('click', () => {
@@ -1123,6 +1138,12 @@ async function boot(): Promise<void> {
       for (const [code, el] of lineCountEls.entries()) {
         el.textContent = String(counts.get(code) ?? 0);
       }
+
+      const waitingSignals = new Set<string>();
+      for (const v of displayedVehicles) {
+        if (v.waitingSignalId) waitingSignals.add(v.waitingSignalId);
+      }
+      mapHandle.setWaitingSignals(waitingSignals);
 
       updateServiceBanner();
 

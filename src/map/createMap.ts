@@ -36,6 +36,8 @@ export interface ToyamaMapHandle {
   map: mapboxgl.Map;
   setBuildings3dEnabled(enabled: boolean): void;
   setMountains3dEnabled(enabled: boolean): void;
+  setSignalsEnabled(enabled: boolean): void;
+  setWaitingSignals(signalIds: ReadonlySet<string>): void;
   setLighting(phase: LightingPhase): void;
   setLineFilter(visibleLines: Set<string>): void;
   flyToPreset(key: ViewPresetKey): void;
@@ -195,6 +197,93 @@ export async function createToyamaMap(
       },
     });
 
+    // OSM traffic signals along tram, Manyosen, and bus corridors
+    map.addSource('traffic-signals', {
+      type: 'geojson',
+      data: {
+        type: 'FeatureCollection',
+        features: (dataset.signals ?? []).map((sig) => ({
+          type: 'Feature' as const,
+          properties: { id: sig.id, kind: sig.kind, name: sig.name ?? '' },
+          geometry: { type: 'Point' as const, coordinates: [sig.lng, sig.lat] },
+        })),
+      },
+    });
+
+    map.addLayer({
+      id: 'tram-signals-dot',
+      type: 'circle',
+      slot: 'top',
+      source: 'traffic-signals',
+      filter: ['==', ['get', 'kind'], 'tram'],
+      minzoom: 13.0,
+      paint: {
+        'circle-emissive-strength': 1,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 2.2, 16, 4.2],
+        'circle-color': '#16a34a',
+        'circle-stroke-color': '#1a1e29',
+        'circle-stroke-width': 1.2,
+      },
+    });
+
+    map.addLayer({
+      id: 'bus-signals-dot',
+      type: 'circle',
+      slot: 'top',
+      source: 'traffic-signals',
+      filter: ['==', ['get', 'kind'], 'bus'],
+      minzoom: 14.0,
+      paint: {
+        'circle-emissive-strength': 1,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 2.0, 16, 3.6],
+        'circle-color': '#16a34a',
+        'circle-stroke-color': '#1a1e29',
+        'circle-stroke-width': 1.0,
+        'circle-opacity': 0.85,
+      },
+    });
+
+    const emptySignalFilter: mapboxgl.FilterSpecification = ['in', ['get', 'id'], ['literal', []]];
+
+    map.addLayer({
+      id: 'traffic-signals-waiting-halo',
+      type: 'circle',
+      slot: 'top',
+      source: 'traffic-signals',
+      filter: emptySignalFilter,
+      minzoom: 11.5,
+      paint: {
+        'circle-emissive-strength': 1,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 9, 16, 15],
+        'circle-color': '#ef4444',
+        'circle-opacity': 0.34,
+      },
+    });
+
+    map.addLayer({
+      id: 'traffic-signals-waiting-dot',
+      type: 'circle',
+      slot: 'top',
+      source: 'traffic-signals',
+      filter: emptySignalFilter,
+      minzoom: 11.5,
+      paint: {
+        'circle-emissive-strength': 1,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 4.0, 16, 6.2],
+        'circle-color': '#ef4444',
+        'circle-stroke-color': '#ffffff',
+        'circle-stroke-width': 1.8,
+      },
+    });
+
+    const signalLayerIds = [
+      'tram-signals-dot',
+      'bus-signals-dot',
+      'traffic-signals-waiting-halo',
+      'traffic-signals-waiting-dot',
+    ];
+    let lastWaitingKey = '';
+
     // Stations: rail stations visible at wide zooms, tram stops visible closer in
     map.addLayer({
       id: 'rail-stations-dot',
@@ -272,6 +361,21 @@ export async function createToyamaMap(
       },
       setMountains3dEnabled(enabled) {
         setTerrainEnabled(map, enabled);
+      },
+      setSignalsEnabled(enabled) {
+        const vis = enabled ? 'visible' : 'none';
+        for (const id of signalLayerIds) {
+          if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
+        }
+      },
+      setWaitingSignals(signalIds) {
+        const sorted = [...signalIds].sort();
+        const key = sorted.join(',');
+        if (key === lastWaitingKey) return;
+        lastWaitingKey = key;
+        const expr: mapboxgl.FilterSpecification = ['in', ['get', 'id'], ['literal', sorted]];
+        map.setFilter('traffic-signals-waiting-halo', expr);
+        map.setFilter('traffic-signals-waiting-dot', expr);
       },
       setLighting(nextPhase) {
         if (currentPhase === nextPhase) return;

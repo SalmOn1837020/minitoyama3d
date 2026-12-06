@@ -60,6 +60,7 @@ const SHARED = {
   panto: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 }),
   ring: new THREE.MeshBasicMaterial({ color: 0x2563eb, side: THREE.DoubleSide }),
   delayRing: new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide }),
+  signalRing: new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }),
 };
 
 const colorMatCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -528,7 +529,15 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
       state.mesh.scale.setScalar(baseScale * typeMul);
       const isSelected = v.id === this.selectedId;
       state.ring.visible = isSelected;
-      state.delayRing.visible = !isSelected && v.delaySec >= 180;
+      if (!isSelected && v.waitingSignalId) {
+        state.delayRing.material = SHARED.signalRing;
+        state.delayRing.visible = true;
+      } else if (!isSelected && v.delaySec >= 180) {
+        state.delayRing.material = SHARED.delayRing;
+        state.delayRing.visible = true;
+      } else {
+        state.delayRing.visible = false;
+      }
     }
 
     for (const [id, state] of this.smoothMap.entries()) {

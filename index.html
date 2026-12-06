@@ -326,7 +326,7 @@
       <footer class="map-credits" aria-label="データ出典">
         <span>交通 富山地鉄・万葉線・加越能・富山市 GTFS (CC0)</span>
         <span>地図・建物・標高 Mapbox</span>
-        <span>軌道・バス経路補正 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
+        <span>軌道・バス経路・信号位置 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
         <span>黒部駅前の乗り場 <a href="https://www.city.kurobe.toyama.jp/category/page.aspx?servno=10951">黒部市 GTFS</a>・<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（空中写真）</a>を加工</span>
         <span>駅位置 <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html">国土数値情報（鉄道）</a>を加工</span>
         <span>気象 <a href="https://open-meteo.com/">Open-Meteo</a></span>
@@ -369,13 +369,16 @@
         </div>
 
         <div class="popover-group">
-          <span class="popover-label">3Dレイヤー</span>
-          <div class="choice-grid choice-grid-2">
+          <span class="popover-label">マップ表示</span>
+          <div class="choice-grid choice-grid-3">
             <button type="button" id="btn-buildings" class="toggle-btn is-active" aria-pressed="true">
               3D建物
             </button>
             <button type="button" id="btn-mountains" class="toggle-btn is-active" aria-pressed="true">
               立山連峰3D
+            </button>
+            <button type="button" id="btn-signals" class="toggle-btn is-active" aria-pressed="true">
+              信号機
             </button>
           </div>
         </div>

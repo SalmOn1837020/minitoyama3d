@@ -47,7 +47,7 @@ export class LiveTracker {
     status: number | undefined;
     liveSpeedMps: number | undefined;
     seqIdx: number;
-  }): { along: number; stopped: boolean } {
+  }): { along: number; stopped: boolean; stationary: boolean } {
     const { key, trip, vehicleType, snappedAlong, gpsTimeMs, nowMs, status, liveSpeedMps, seqIdx } = params;
     const limits = speedLimitsMps(vehicleType);
     const totalLen = trip.stops[trip.stops.length - 1]?.[2] ?? snappedAlong;
@@ -55,18 +55,20 @@ export class LiveTracker {
 
     let st = this.states.get(key);
     if (!st) {
+      const initSpeed =
+        typeof liveSpeedMps === 'number' && liveSpeedMps >= 0 ? Math.min(limits.maxSpeed, liveSpeedMps) : null;
       st = {
         lastGpsTimeMs: gpsTimeMs,
         lastGpsAlong: clampedGpsAlong,
         observedAtMs: nowMs,
-        measuredSpeedMps: typeof liveSpeedMps === 'number' && liveSpeedMps >= 0 ? Math.min(limits.maxSpeed, liveSpeedMps) : null,
+        measuredSpeedMps: initSpeed,
         displayedAlong: clampedGpsAlong,
         lastFrameMs: nowMs,
         lastSeenMs: nowMs,
         stopped: status === 1,
       };
       this.states.set(key, st);
-      return { along: st.displayedAlong, stopped: st.stopped };
+      return { along: st.displayedAlong, stopped: st.stopped, stationary: initSpeed !== null && initSpeed < 0.8 };
     }
 
     const dtFrameSec = Math.max(0, Math.min(1.0, (nowMs - st.lastFrameMs) / 1000));
@@ -103,8 +105,8 @@ export class LiveTracker {
     } else if (typeof liveSpeedMps === 'number' && liveSpeedMps > 0.5) {
       cruiseSpeed = Math.min(limits.maxSpeed, liveSpeedMps * 0.85);
     } else if (st.measuredSpeedMps !== null) {
-      // Slightly conservative (85% of observed speed) to avoid overshooting traffic signals
-      cruiseSpeed = st.measuredSpeedMps * 0.85;
+      // Hold still when measured speed indicates a red-light / traffic stop (< 0.8 m/s)
+      cruiseSpeed = st.measuredSpeedMps < 0.8 ? 0 : st.measuredSpeedMps * 0.85;
     } else {
       cruiseSpeed = limits.defaultCruise * 0.75;
     }
@@ -123,11 +125,14 @@ export class LiveTracker {
       st.lastGpsAlong + cruiseSpeed * sinceObservedSec,
     );
 
+    const isLowSpeed = st.measuredSpeedMps !== null && st.measuredSpeedMps < 0.8;
+
     // 3. Monotonic advancement: NEVER move backward; hold smoothly if target is behind displayedAlong
     const gap = projectedTarget - st.displayedAlong;
     if (gap <= 0.001) {
       st.stopped = true;
-      return { along: st.displayedAlong, stopped: true };
+      const stationary = isLowSpeed || nowMs - st.observedAtMs >= 1500;
+      return { along: st.displayedAlong, stopped: true, stationary };
     }
 
     // Catch up smoothly along the track polyline over ~3-4s without snapping/teleporting
@@ -135,6 +140,6 @@ export class LiveTracker {
     const step = dtFrameSec > 0 ? Math.min(gap, desiredSpeed * dtFrameSec) : 0;
     st.displayedAlong = Math.min(totalLen, st.displayedAlong + step);
     st.stopped = false;
-    return { along: st.displayedAlong, stopped: false };
+    return { along: st.displayedAlong, stopped: false, stationary: isLowSpeed };
   }
 }

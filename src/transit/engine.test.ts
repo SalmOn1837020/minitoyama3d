@@ -6,12 +6,14 @@ import {
   buildShapeIndex,
   computeActiveVehicles,
   computeStationDepartures,
+  findNearestSignal,
   isServiceActive,
   pointAlongShape,
   resolveTripRealtime,
   snapToShape,
   type ToyamaDataset,
 } from './engine.ts';
+import { LiveTracker } from './liveTracker.ts';
 import { getBasemapConfig, resolveLightingPhase } from '../map/lighting.ts';
 import { vehicleModelAltitude } from '../render/TramLayer.ts';
 import { classifyWmoCode } from '../render/WeatherOverlay.ts';
@@ -428,4 +430,101 @@ test('live GTFS-RT derives real-time delay from StopTimeEvent.time and projects 
     along25 <= targetStop[2] + 5,
     `Expected projected tram not to overshoot target stop before predicted arrival`,
   );
+});
+
+test('dataset includes tram and bus traffic signals and detects live signal-wait away from transit stops', () => {
+  const signals = dataset.signals ?? [];
+  assert.ok(signals.length >= 200, `Expected >= 200 corridor traffic signals, got ${signals.length}`);
+  assert.ok(signals.some((s) => s.kind === 'tram'), 'Expected tram/Manyosen traffic signals');
+  assert.ok(signals.some((s) => s.kind === 'bus'), 'Expected Chitetsu bus traffic signals');
+
+  // Find a tram or bus trip segment that passes a traffic signal > 45m away from all stops on that trip
+  let matchedTrip = null;
+  let matchedSignal = null;
+  for (const trip of dataset.trips) {
+    if (trip.line !== 'tram_12' && trip.line !== 'chitetsu_bus') continue;
+    const shape = dataset.shapes[trip.shapeId];
+    const cum = shapeIndex.get(trip.shapeId);
+    if (!shape || !cum) continue;
+    for (const sig of signals) {
+      const snap = snapToShape(shape.coords, cum, sig.lng, sig.lat);
+      if (snap.distanceMeters > 20) continue;
+      const minStopDist = Math.min(...trip.stops.map((s) => Math.abs(snap.along - s[2])));
+      if (minStopDist > 50) {
+        matchedTrip = trip;
+        matchedSignal = sig;
+        break;
+      }
+    }
+    if (matchedTrip) break;
+  }
+  assert.ok(matchedTrip && matchedSignal, 'Expected a transit trip crossing a mid-block traffic signal');
+
+  const hit = findNearestSignal(signals, matchedSignal.lng, matchedSignal.lat, 45);
+  assert.equal(hit?.signal.id, matchedSignal.id);
+
+  // Two consecutive GPS fixes 20s apart at the same signal -> measured speed 0 -> recognized as signal wait
+  const tracker = new LiveTracker();
+  const t0 = Date.parse('2026-06-08T08:15:00+09:00');
+  const makeRt = (tsMs: number, status = 2) => ({
+    fetchedAt: tsMs,
+    feedTimestamp: Math.floor(tsMs / 1000),
+    vehicles: [
+      {
+        id: 'sig_test_v1',
+        feed: (matchedTrip!.line === 'chitetsu_bus' ? 'bus' : 'tram') as 'bus' | 'tram',
+        tripId: matchedTrip!.id,
+        routeId: '',
+        vehicleId: 'sig_test_v1',
+        label: 'TEST',
+        lat: matchedSignal!.lat,
+        lng: matchedSignal!.lng,
+        status,
+        timestamp: Math.floor(tsMs / 1000),
+      },
+    ],
+    tripUpdates: [],
+  });
+
+  computeActiveVehicles({
+    dataset,
+    shapeIndex,
+    tripById,
+    lineByCode,
+    epochMs: t0,
+    rt: makeRt(t0 - 20_000),
+    liveMode: true,
+    visibleLines: new Set([matchedTrip.line]),
+    liveTracker: tracker,
+  });
+
+  const waiting = computeActiveVehicles({
+    dataset,
+    shapeIndex,
+    tripById,
+    lineByCode,
+    epochMs: t0 + 20_000,
+    rt: makeRt(t0),
+    liveMode: true,
+    visibleLines: new Set([matchedTrip.line]),
+    liveTracker: tracker,
+  }).find((v) => v.tripId === matchedTrip!.id);
+
+  assert.ok(waiting?.waitingSignalId, 'Expected stationary vehicle near signal away from stops to be flagged as waitingSignalId');
+  assert.equal(waiting.waitingSignalId, matchedSignal.id);
+  assert.equal(waiting.stopped, true);
+
+  // STOPPED_AT (status === 1) must NOT be flagged as signal wait
+  const atStop = computeActiveVehicles({
+    dataset,
+    shapeIndex,
+    tripById,
+    lineByCode,
+    epochMs: t0 + 21_000,
+    rt: makeRt(t0, 1),
+    liveMode: true,
+    visibleLines: new Set([matchedTrip.line]),
+    liveTracker: tracker,
+  }).find((v) => v.tripId === matchedTrip!.id);
+  assert.equal(atStop?.waitingSignalId, undefined, 'STOPPED_AT transit stop must not be misclassified as signal wait');
 });
