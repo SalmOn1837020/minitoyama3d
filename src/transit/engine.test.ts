@@ -11,7 +11,7 @@ import {
   snapToShape,
   type ToyamaDataset,
 } from './engine.ts';
-import { resolveLightingPhase, toMapboxLightPreset } from '../map/lighting.ts';
+import { getBasemapConfig, resolveLightingPhase } from '../map/lighting.ts';
 import { vehicleModelAltitude } from '../render/TramLayer.ts';
 import { classifyWmoCode } from '../render/WeatherOverlay.ts';
 import { buildShareUrl, parseShareState } from '../ui/shareState.ts';
@@ -205,11 +205,19 @@ test('vehicles use the rendered Mapbox terrain elevation and retain their own he
   assert.equal(vehicleModelAltitude({ vehicleType: 'flight', altitudeMeters: 1200 }, undefined), 1201.5);
 });
 
-test('all Toyama lighting phases map to Mapbox Standard light presets', () => {
-  assert.equal(toMapboxLightPreset('dawn'), 'dawn');
-  assert.equal(toMapboxLightPreset('day'), 'day');
-  assert.equal(toMapboxLightPreset('sunset'), 'dusk');
-  assert.equal(toMapboxLightPreset('night'), 'night');
+test('each lighting phase keeps the map uncluttered and respects the 3D buildings toggle', () => {
+  for (const phase of ['dawn', 'day', 'sunset', 'night'] as const) {
+    for (const buildings of [false, true]) {
+      const config = getBasemapConfig(phase, buildings);
+      assert.equal(config.lightPreset, phase === 'sunset' ? 'dusk' : phase);
+      assert.equal(config.showPlaceLabels, false);
+      assert.equal(config.showPointOfInterestLabels, false);
+      assert.equal(config.showRoadLabels, false);
+      assert.equal(config.showTransitLabels, false);
+      assert.equal(config.show3dBuildings, buildings);
+      assert.equal(config.show3dLandmarks, buildings);
+    }
+  }
 });
 
 test('WMO codes distinguish snow, rain, and clear weather', () => {

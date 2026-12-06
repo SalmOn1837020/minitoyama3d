@@ -189,6 +189,22 @@ body {
   z-index: var(--z-base);
 }
 
+.station-name-popup { pointer-events: auto; }
+.station-name-popup .mapboxgl-popup-content {
+  padding: 0;
+  background: var(--color-paper-3);
+  color: var(--color-ink);
+}
+.station-name-popup .mapboxgl-popup-tip { display: none; }
+.station-name-popup button {
+  display: block;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
 .noscript-notice {
   position: absolute;
   inset: var(--space-md);

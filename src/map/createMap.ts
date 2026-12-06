@@ -1,6 +1,6 @@
 import mapboxgl from 'mapbox-gl';
 import type { Feature, LineString } from 'geojson';
-import { applyMapLighting, toMapboxLightPreset, type LightingPhase } from './lighting';
+import { applyMapLighting, getBasemapConfig, type LightingPhase } from './lighting';
 import type { ActiveVehicle, ToyamaDataset, TransitStation } from '../transit/engine';
 
 export type ViewPresetKey = 'prefecture' | 'city' | 'station' | 'takaoka';
@@ -21,21 +21,7 @@ export const VIEW_PRESETS: Record<
 
 const TERRAIN_SOURCE_ID = 'toyama-terrain';
 const VEHICLE_HITS_SOURCE_ID = 'vehicle-hits';
-
-// Mini Tokyo 3D の昼の色を基準に、照明は Mapbox の時刻プリセットで変化させる。
-const BASEMAP_COLORS = {
-  colorLand: '#fbfaf9',
-  colorWater: '#9ebdff',
-  colorGreenspace: '#cce8c9',
-  colorBuildings: '#faf5ef',
-  colorRoads: '#e4eaf1',
-  colorTrunks: '#e4eaf1',
-  colorMotorways: '#e4eaf1',
-  colorCommercial: '#fff6f0',
-  colorEducation: '#f5f1eb',
-  colorMedical: '#f6eeee',
-  colorIndustrial: '#f0f1f4',
-};
+const MAJOR_RAIL_STATIONS = new Set(['富山', '高岡', '新高岡', '魚津', '黒部宇奈月温泉']);
 
 export class MapboxAuthorizationError extends Error {
   constructor() {
@@ -75,22 +61,14 @@ export async function createToyamaMap(
   const preset = VIEW_PRESETS[options.view];
   const camera = options.camera;
   const phase = options.lightingPhase ?? 'day';
-  const buildingsEnabled = options.buildings3d !== false;
+  let buildingsEnabled = options.buildings3d !== false;
   let map: mapboxgl.Map;
   try {
     map = new mapboxgl.Map({
       container,
       accessToken: options.accessToken,
       style: 'mapbox://styles/mapbox/standard',
-      config: {
-        basemap: {
-          ...BASEMAP_COLORS,
-          lightPreset: toMapboxLightPreset(phase),
-          show3dBuildings: buildingsEnabled,
-          show3dLandmarks: buildingsEnabled,
-          showTransitLabels: false,
-        },
-      },
+      config: { basemap: getBasemapConfig(phase, buildingsEnabled) },
       language: 'ja',
       projection: 'mercator',
       antialias: true,
@@ -225,9 +203,10 @@ export async function createToyamaMap(
       type: 'geojson',
       data: {
         type: 'FeatureCollection',
-        features: dataset.stations.map((s) => ({
+        features: dataset.stations.map((s, id) => ({
           type: 'Feature',
-          properties: { name: s.name, kind: s.kind },
+          id,
+          properties: { name: s.name, kind: s.kind, major: s.kind === 'rail' && MAJOR_RAIL_STATIONS.has(s.name) },
           geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
         })),
       },
@@ -242,33 +221,10 @@ export async function createToyamaMap(
       minzoom: 9.8,
       paint: {
         'circle-emissive-strength': 1,
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3.0, 14, 5.2],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 1.8, 14, 3.4],
         'circle-color': '#ffffff',
         'circle-stroke-color': '#1a1e29',
-        'circle-stroke-width': 2.2,
-      },
-    });
-
-    map.addLayer({
-      id: 'rail-stations-label',
-      type: 'symbol',
-      slot: 'top',
-      source: 'transit-stations',
-      filter: ['==', ['get', 'kind'], 'rail'],
-      minzoom: 10.6,
-      layout: {
-        'text-field': ['get', 'name'],
-        'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 10.5, 10.5, 14, 12.5],
-        'text-offset': [0, 1.15],
-        'text-anchor': 'top',
-        'text-allow-overlap': false,
-      },
-      paint: {
-        'text-emissive-strength': 1,
-        'text-color': '#1a1e29',
-        'text-halo-color': '#f5f7fa',
-        'text-halo-width': 2.0,
+        'circle-stroke-width': 1.25,
       },
     });
 
@@ -281,33 +237,32 @@ export async function createToyamaMap(
       minzoom: 12.4,
       paint: {
         'circle-emissive-strength': 1,
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 2.5, 15, 4.2],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 1.4, 15, 2.6],
         'circle-color': '#f5f7fa',
         'circle-stroke-color': '#1a1e29',
-        'circle-stroke-width': 1.8,
+        'circle-stroke-width': 1,
       },
     });
 
     map.addLayer({
-      id: 'tram-stations-label',
+      id: 'rail-stations-label',
       type: 'symbol',
       slot: 'top',
       source: 'transit-stations',
-      filter: ['==', ['get', 'kind'], 'tram'],
-      minzoom: 13.6,
+      minzoom: 9.8,
+      filter: ['step', ['zoom'], ['==', ['get', 'major'], true], 13, ['==', ['get', 'kind'], 'rail']],
       layout: {
         'text-field': ['get', 'name'],
         'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'],
-        'text-size': 11,
-        'text-offset': [0, 1.15],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 15, 11.5],
         'text-anchor': 'top',
-        'text-allow-overlap': false,
+        'text-offset': [0, 0.65],
       },
       paint: {
         'text-emissive-strength': 1,
-        'text-color': '#1a1e29',
-        'text-halo-color': '#f5f7fa',
-        'text-halo-width': 1.8,
+        'text-color': '#55616b',
+        'text-halo-color': '#f7f8f9',
+        'text-halo-width': 1,
       },
     });
 
@@ -327,36 +282,14 @@ export async function createToyamaMap(
       },
     });
 
-    const selectionLayers = [
-      'vehicle-hits-layer', 'rail-stations-dot', 'rail-stations-label', 'tram-stations-dot', 'tram-stations-label',
-    ];
-    map.on('mouseenter', selectionLayers, () => {
-      map.getCanvas().style.cursor = 'pointer';
-    });
-    map.on('mouseleave', selectionLayers, () => {
-      map.getCanvas().style.cursor = '';
-    });
-    map.on('click', selectionLayers, ({ features }) => {
-      // 駅のラベル・点と車両が重なる場所でも、1 回のクリックにつき 1 件だけ選択する。
-      const vehicle = features?.find((feature) => feature.layer?.id === 'vehicle-hits-layer');
-      if (typeof vehicle?.properties?.id === 'string') {
-        onSelectVehicle(vehicle.properties.id);
-        return;
-      }
-      const station = features?.[0];
-      const name: unknown = station?.properties?.name;
-      const kind: unknown = station?.properties?.kind;
-      if (station?.geometry.type === 'Point' && typeof name === 'string' && (kind === 'rail' || kind === 'tram')) {
-        const [lng, lat] = station.geometry.coordinates;
-        onSelectStation({ name, lng, lat, kind });
-      }
-    });
+    attachTransitSelection(map, dataset.stations, onSelectVehicle, onSelectStation);
 
     let currentPhase = phase;
     applyMapLighting(map, phase);
     return {
       map,
       setBuildings3dEnabled(enabled) {
+        buildingsEnabled = enabled;
         map.setConfigProperty('basemap', 'show3dBuildings', enabled);
         map.setConfigProperty('basemap', 'show3dLandmarks', enabled);
       },
@@ -366,7 +299,7 @@ export async function createToyamaMap(
       setLighting(nextPhase) {
         if (currentPhase === nextPhase) return;
         currentPhase = nextPhase;
-        map.setConfigProperty('basemap', 'lightPreset', toMapboxLightPreset(nextPhase));
+        map.setConfig('basemap', getBasemapConfig(nextPhase, buildingsEnabled));
         applyMapLighting(map, nextPhase);
       },
       setLineFilter(visibleLines: Set<string>) {
@@ -401,6 +334,98 @@ export async function createToyamaMap(
     if (error instanceof MapboxAuthorizationError) throw error;
     throw new Error('地図を読み込めませんでした。');
   }
+}
+
+function attachTransitSelection(
+  map: mapboxgl.Map,
+  stations: TransitStation[],
+  onSelectVehicle: (id: string) => void,
+  onSelectStation: (station: TransitStation) => void,
+): void {
+  const stationLayers = ['rail-stations-dot', 'tram-stations-dot'];
+  const selectionLayers = ['vehicle-hits-layer', 'rail-stations-label', ...stationLayers];
+  const canHover = window.matchMedia('(any-hover: hover)');
+  const label = document.createElement('button');
+  label.type = 'button';
+  const popup = new mapboxgl.Popup({
+    className: 'station-name-popup', closeButton: false, closeOnClick: false, focusAfterOpen: false,
+  }).setDOMContent(label);
+  let hovered: TransitStation | undefined;
+
+  function clearHover(): void {
+    hovered = undefined;
+    popup.remove();
+    map.getCanvas().style.cursor = '';
+  }
+
+  label.addEventListener('click', () => {
+    if (hovered) onSelectStation(hovered);
+    clearHover();
+  });
+  popup.on('open', () => {
+    popup.getElement()?.addEventListener('pointerleave', clearHover, { once: true });
+  });
+  map.on('mousemove', selectionLayers, ({ features }) => {
+    if (!canHover.matches || !features?.length) return;
+    const feature = features.find((hit) => hit.layer?.id === 'vehicle-hits-layer') ?? features[0];
+    const station = feature.source === 'transit-stations' && typeof feature.id === 'number'
+      ? stations[feature.id] : undefined;
+    if (station !== hovered) {
+      clearHover();
+      if (station) {
+        hovered = station;
+        const position: [number, number] = [station.lng, station.lat];
+        const { x, y } = map.project(position);
+        // 衝突回避で名前が省略された鉄道駅にも、電停と同じ操作で駅名を表示する。
+        const alreadyLabeled = station.kind === 'rail' && map.queryRenderedFeatures(
+          [[x - 8, y - 2], [x + 8, y + 24]], { layers: ['rail-stations-label'] },
+        ).some((hit) => hit.id === feature.id);
+        if (!alreadyLabeled) {
+          label.textContent = station.name;
+          popup.setLngLat(position).addTo(map);
+        }
+      }
+    }
+    map.getCanvas().style.cursor = 'pointer';
+  });
+  map.on('mouseleave', selectionLayers, ({ originalEvent }) => {
+    if (originalEvent.relatedTarget instanceof Node && popup.getElement()?.contains(originalEvent.relatedTarget)) return;
+    clearHover();
+  });
+  map.on('movestart', clearHover);
+  map.on('touchstart', clearHover);
+  map.on('click', ({ point }) => {
+    clearHover();
+    const direct = map.queryRenderedFeatures(point, { layers: ['vehicle-hits-layer', 'rail-stations-label'] });
+    const vehicle = direct.find((hit) => hit.layer?.id === 'vehicle-hits-layer');
+    if (typeof vehicle?.properties?.id === 'string') {
+      onSelectVehicle(vehicle.properties.id);
+      return;
+    }
+    const stationLabel = direct.find((hit) => hit.layer?.id === 'rail-stations-label');
+    if (typeof stationLabel?.id === 'number' && stations[stationLabel.id]) {
+      onSelectStation(stations[stationLabel.id]);
+      return;
+    }
+    // 小さな点の周囲もタップできるようにし、近接する電停は画面上で最も近い方を選ぶ。
+    const radius = 10;
+    const features = map.queryRenderedFeatures(
+      [[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]],
+      { layers: stationLayers },
+    );
+    let nearest: TransitStation | undefined;
+    let minDistance = Infinity;
+    for (const { id } of features) {
+      const station = typeof id === 'number' ? stations[id] : undefined;
+      if (!station) continue;
+      const distance = map.project([station.lng, station.lat]).dist(point);
+      if (distance < minDistance) {
+        nearest = station;
+        minDistance = distance;
+      }
+    }
+    if (nearest) onSelectStation(nearest);
+  });
 }
 
 function waitForInitialMap(map: mapboxgl.Map, onAuthorizationError: () => void): Promise<void> {

@@ -190,12 +190,19 @@ async function boot(): Promise<void> {
 
   const vehicleLayer = new TramLayer();
 
+  function showSelectedSection(section: HTMLElement): void {
+    panelOpen = true;
+    updatePanelUi();
+    section.scrollIntoView({ block: 'nearest' });
+  }
+
   function selectVehicle(vehicleId: string): void {
     selectedStation = null;
     stationBoardEl.hidden = true;
     selectedId = vehicleId;
     vehicleLayer.setSelected(vehicleId);
     renderDetail();
+    if (!detailEl.hidden) showSelectedSection(detailEl);
   }
 
   function selectStation(station: TransitStation): void {
@@ -206,6 +213,7 @@ async function boot(): Promise<void> {
     detailEl.hidden = true;
     selectedStation = station;
     renderStationBoard(liveMode ? Date.now() : simEpochMs);
+    showSelectedSection(stationBoardEl);
   }
 
   let mapHandle: ToyamaMapHandle;

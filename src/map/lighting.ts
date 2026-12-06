@@ -27,11 +27,73 @@ export function getSunVector(phase: LightingPhase, secOfDay: number): [number, n
   ];
 }
 
-export function toMapboxLightPreset(phase: LightingPhase): 'dawn' | 'day' | 'dusk' | 'night' {
-  return phase === 'sunset' ? 'dusk' : phase;
+export function getBasemapConfig(phase: LightingPhase, buildings: boolean) {
+  // Standard の道路は夜間も発光するため、夜だけ道路の入力色を落とす。
+  const road = phase === 'night' ? '#888891' : '#e4eaf1';
+  const land = '#fbfaf9';
+  return {
+    lightPreset: phase === 'sunset' ? 'dusk' : phase,
+    colorLand: land,
+    colorCommercial: land,
+    colorEducation: land,
+    colorMedical: land,
+    colorIndustrial: land,
+    colorRoads: road,
+    colorTrunks: road,
+    colorMotorways: road,
+    colorWater: '#9ebdff',
+    colorGreenspace: '#cce8c9',
+    colorBuildings: '#faf5ef',
+    showPlaceLabels: false,
+    showRoadLabels: false,
+    showPointOfInterestLabels: false,
+    showTransitLabels: false,
+    showLandmarkIcons: false,
+    showLandmarkIconLabels: false,
+    showIndoorLabels: false,
+    showPedestrianRoads: false,
+    show3dTrees: false,
+    show3dBuildings: buildings,
+    show3dLandmarks: buildings,
+  };
 }
 
+// 各時間帯の空の色は Standard に任せ、街区と建物には共通の光を当てる。
+const CITY_LIGHTS = {
+  dawn: {
+    ambient: '#f7e3d7', ambientIntensity: 0.67, sun: '#ffd2a0', sunIntensity: 0.4,
+    azimuth: 100, polar: 72, shadow: 0.35,
+  },
+  day: {
+    ambient: '#ffffff', ambientIntensity: 0.7, sun: '#ffffff', sunIntensity: 0.3,
+    azimuth: 175, polar: 60, shadow: 0.45,
+  },
+  sunset: {
+    ambient: '#ebc5ad', ambientIntensity: 0.65, sun: '#fec286', sunIntensity: 0.5,
+    azimuth: 250, polar: 75, shadow: 0.35,
+  },
+  night: {
+    ambient: '#001638', ambientIntensity: 0.5, sun: '#4a4a4a', sunIntensity: 0.5,
+    azimuth: 210, polar: 20, shadow: 0,
+  },
+};
+
 export function applyMapLighting(map: Map, phase: LightingPhase): void {
+  const light = CITY_LIGHTS[phase];
+  map.setLights([
+    { id: 'ambient', type: 'ambient', properties: { color: light.ambient, intensity: light.ambientIntensity } },
+    {
+      id: 'directional',
+      type: 'directional',
+      properties: {
+        color: light.sun,
+        intensity: light.sunIntensity,
+        direction: [light.azimuth, light.polar],
+        'cast-shadows': light.shadow > 0,
+        'shadow-intensity': light.shadow,
+      },
+    },
+  ]);
   const night = phase === 'night';
   map.setPaintProperty('rail-tracks-casing', 'line-color', night ? '#0a0f1c' : '#f5f7fa');
   map.setPaintProperty('bus-routes-line', 'line-opacity', night ? 0.45 : 0.32);
@@ -39,8 +101,6 @@ export function applyMapLighting(map: Map, phase: LightingPhase): void {
     map.setPaintProperty(id, 'circle-color', night ? '#0f172a' : '#ffffff');
     map.setPaintProperty(id, 'circle-stroke-color', night ? '#e2e8f0' : '#1a1e29');
   }
-  for (const id of ['rail-stations-label', 'tram-stations-label']) {
-    map.setPaintProperty(id, 'text-color', night ? '#e8eff8' : '#1a1e29');
-    map.setPaintProperty(id, 'text-halo-color', night ? '#0a101d' : '#f5f7fa');
-  }
+  map.setPaintProperty('rail-stations-label', 'text-color', night ? '#a8b1ba' : '#55616b');
+  map.setPaintProperty('rail-stations-label', 'text-halo-color', night ? '#20252b' : '#f7f8f9');
 }
