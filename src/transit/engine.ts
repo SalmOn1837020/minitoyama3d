@@ -17,6 +17,7 @@ export interface TransitStation {
   lng: number;
   lat: number;
   kind: 'rail' | 'tram';
+  lines?: string[];
 }
 
 export interface TransitShape {

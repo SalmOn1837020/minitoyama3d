@@ -231,9 +231,11 @@ async function boot(): Promise<void> {
         mountains3d: mountains3dEnabled,
         lightingPhase: resolveLightingPhase(lightMode, initialTime.secOfDay),
       },
+      (point) => vehicleLayer.vehicleAt(point),
       selectVehicle,
       selectStation,
     );
+    vehicleLayer.setRailDiagram(mapHandle.railDiagram);
     mapHandle.map.addLayer(vehicleLayer);
   } catch (error) {
     showMapError(error instanceof MapboxAuthorizationError
@@ -825,7 +827,6 @@ async function boot(): Promise<void> {
 
       updateServiceBanner();
 
-      mapHandle.updateHitPoints(displayedVehicles);
       if (selectedId) renderDetail();
       if (selectedStation && nowMs - lastBoardUpdateMs >= 2000) {
         lastBoardUpdateMs = nowMs;

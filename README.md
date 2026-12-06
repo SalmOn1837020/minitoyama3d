@@ -13,6 +13,14 @@ cp -n .env.example .env.local
 
 Mapbox アカウントでブラウザー用の公開トークン（`pk.` で始まる値）を作成し、`.env.local` の `VITE_MAPBOX_ACCESS_TOKEN` に設定してから `npm run dev` を実行します。URL 制限を使う場合は、開発用トークンに `http://localhost:5173`、本番用トークンに配信先の URL を許可してください。[Mapbox のトークン管理](https://docs.mapbox.com/accounts/guides/tokens/)
 
+## 路線の位置と更新
+
+鉄道・市内電車・万葉線は OpenStreetMap の軌道を停車順にたどります。鉄道の駅位置は路線別の停車ノードと国土数値情報の駅データを使います。バスは各便の公式 GTFS 経路を使い、道路・進行方向を確認できた区間には `data/bus/road-segments.json` の道路頂点を補います。[OpenStreetMap contributors（ODbL）](https://www.openstreetmap.org/copyright)・[国土交通省 国土数値情報「鉄道データ」2025年版](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html)
+
+広域では並走する鉄道・市内電車の表示間隔を広げ、分岐で徐々に実際の線路へ戻します。ズーム17以上では実座標を表示します。[Mini Tokyo 3D の路線生成](https://github.com/nagix/mini-tokyo-3d/blob/master/src/loader/features.js)・[ラインのオフセットに関するスライド](https://speakerdeck.com/nagix/gong-gong-jiao-tong-detatoapurizhi-zuo-mini-tokyo-3d-nochu-qi-zhi-zuo-guo-cheng-wozhen-rifan-ru?slide=20)
+
+`npm run data:update` は GTFS を取得し、保存済みの軌道・道路データから配信用データを再生成します。`data/rail/` の軌道自体を更新する場合は、`node scripts/fetch-rail-osm.mjs --refresh` と `node scripts/fetch-tram-tracks.mjs` を実行してから `npm run data:build` を実行してください。鉄道の取込には `unzip` を使います。
+
 ## ビルドと検証
 
 `npm test` でテストを、`npm run build` で型チェックと本番ビルドを実行します。公開トークンが未設定でも両方を実行でき、アプリを開くと設定案内を表示します。

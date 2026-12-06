@@ -4,7 +4,7 @@
 
 | 判断対象 | 方針 |
 | --- | --- |
-| 地図・交通データの責務 | [地図と運行データ](policy_gates/map-data.md) |
+| 地図・交通データの責務、実軌道と表示用オフセット | [地図と運行データ](policy_gates/map-data.md) |
 | 公開設定・認証情報の取り扱い | [公開設定](policy_gates/public-config.md) |
 | 依存管理・週次更新の検証 | [ビルドとテスト](policy_gates/verification.md) |
 

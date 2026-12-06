@@ -11,7 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "deploy": "cf deploy",
-    "test": "node --experimental-strip-types --test src/transit/engine.test.ts"
+    "test": "node --experimental-strip-types --test \"src/**/*.test.ts\" \"scripts/*.test.mjs\""
   },
   "dependencies": {
     "mapbox-gl": "^3.36.1",
