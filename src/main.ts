@@ -2,6 +2,12 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { createToyamaMap, type ViewPresetKey } from './map/createMap';
 import { resolveLightingPhase, type LightingMode } from './map/lighting';
 import { TramLayer } from './render/TramLayer';
+import {
+  fetchToyamaWeather,
+  WeatherOverlay,
+  type LiveWeather,
+  type WeatherMode,
+} from './render/WeatherOverlay';
 import type { RtSnapshot } from './transit/decodeGtfsRt';
 import {
   buildShapeIndex,
@@ -49,8 +55,15 @@ function parseLightParam(raw: string | null): LightingMode {
   return 'auto';
 }
 
+function parseWeatherParam(raw: string | null): WeatherMode {
+  if (raw === 'clear' || raw === 'rain' || raw === 'snow') return raw;
+  return 'auto';
+}
+
 async function boot(): Promise<void> {
   const mapEl = getEl<HTMLDivElement>('map');
+  const weatherCanvasEl = getEl<HTMLCanvasElement>('weather-canvas');
+  const weatherInfoEl = getEl<HTMLSpanElement>('weather-info');
   const clockTimeEl = getEl<HTMLSpanElement>('clock-time');
   const clockServiceEl = getEl<HTMLSpanElement>('clock-service');
   const activeCountEl = getEl<HTMLSpanElement>('active-count');
@@ -67,6 +80,7 @@ async function boot(): Promise<void> {
   const btnLive = getEl<HTMLButtonElement>('btn-live');
   const btnRush = getEl<HTMLButtonElement>('btn-rush');
   const btnBuildings = getEl<HTMLButtonElement>('btn-buildings');
+  const btnMountains = getEl<HTMLButtonElement>('btn-mountains');
   const btnRefresh = getEl<HTMLButtonElement>('btn-refresh');
   const btnAllLines = getEl<HTMLButtonElement>('btn-all-lines');
   const btnDelayedOnly = getEl<HTMLButtonElement>('btn-delayed-only');
@@ -92,14 +106,19 @@ async function boot(): Promise<void> {
   const viewButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-view]')];
   const lightButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-light]')];
   const speedButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-speed]')];
+  const weatherButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-weather]')];
 
   const params = new URLSearchParams(window.location.search);
   let liveMode = params.get('mode') !== 'rush';
   let activeView: ViewPresetKey = parseViewParam(params.get('view'));
   let lightMode: LightingMode = parseLightParam(params.get('light'));
+  let weatherMode: WeatherMode = parseWeatherParam(params.get('weather'));
   let buildings3dEnabled = true;
+  let mountains3dEnabled = true;
   let delayedOnly = false;
   let simSpeed = 10;
+  let liveWeather: LiveWeather | null = null;
+  const weatherOverlay = new WeatherOverlay(weatherCanvasEl);
 
   let simEpochMs = Date.parse('2026-06-08T08:00:00+09:00');
   let lastTickMs = performance.now();
@@ -184,6 +203,7 @@ async function boot(): Promise<void> {
     u.searchParams.set('mode', liveMode ? 'live' : 'rush');
     u.searchParams.set('view', activeView);
     u.searchParams.set('light', lightMode);
+    u.searchParams.set('weather', weatherMode);
     window.history.replaceState({}, '', u.toString());
   }
 
@@ -209,6 +229,21 @@ async function boot(): Promise<void> {
       btn.classList.toggle('is-active', match);
       btn.setAttribute('aria-pressed', String(match));
     }
+  }
+
+  function updateWeatherButtons(): void {
+    for (const btn of weatherButtons) {
+      const match = btn.dataset.weather === weatherMode;
+      btn.classList.toggle('is-active', match);
+      btn.setAttribute('aria-pressed', String(match));
+    }
+  }
+
+  async function refreshWeather(): Promise<void> {
+    const w = await fetchToyamaWeather();
+    if (!w) return;
+    liveWeather = w;
+    weatherInfoEl.textContent = `富山 ${w.tempC.toFixed(1)}°C ${w.label}`;
   }
 
   function updateSpeedButtons(): void {
@@ -495,6 +530,21 @@ async function boot(): Promise<void> {
     mapHandle.setBuildings3dEnabled(buildings3dEnabled);
   });
 
+  btnMountains.addEventListener('click', () => {
+    mountains3dEnabled = !mountains3dEnabled;
+    btnMountains.classList.toggle('is-active', mountains3dEnabled);
+    btnMountains.setAttribute('aria-pressed', String(mountains3dEnabled));
+    mapHandle.setMountains3dEnabled(mountains3dEnabled);
+  });
+
+  for (const btn of weatherButtons) {
+    btn.addEventListener('click', () => {
+      weatherMode = btn.dataset.weather as WeatherMode;
+      updateWeatherButtons();
+      syncUrl();
+    });
+  }
+
   btnRefresh.addEventListener('click', () => {
     void pollGtfsRt();
   });
@@ -566,10 +616,13 @@ async function boot(): Promise<void> {
   updateModeUi();
   updateViewButtons();
   updateLightButtons();
+  updateWeatherButtons();
   updateSpeedButtons();
   updateFollowButtons();
   void pollGtfsRt();
+  void refreshWeather();
   window.setInterval(() => void pollGtfsRt(), POLL_MS);
+  window.setInterval(() => void refreshWeather(), 600_000);
 
   let lastUiUpdateMs = 0;
   let lastBoardUpdateMs = 0;
@@ -603,6 +656,10 @@ async function boot(): Promise<void> {
     displayedVehicles = delayedOnly
       ? allActiveVehicles.filter((v) => v.delaySec >= DELAY_THRESHOLD_SEC)
       : allActiveVehicles;
+
+    const resolvedWeather = weatherMode === 'auto' ? (liveWeather?.effect ?? 'clear') : weatherMode;
+    weatherOverlay.setState(resolvedWeather, phase === 'night');
+    weatherOverlay.tick(dtSec);
 
     vehicleLayer.setLighting(phase, parts.secOfDay);
     vehicleLayer.setVehicles(displayedVehicles);

@@ -34,7 +34,9 @@ interface SavedLayerPaint {
 }
 
 const CUSTOM_LAYER_IDS = new Set([
+  'tateyama-hillshade',
   'toyama-buildings-3d',
+  'flight-routes-line',
   'bus-routes-line',
   'rail-tracks-casing',
   'rail-tracks-line',
@@ -195,6 +197,17 @@ export class MapLightingController {
         bldgColors[2],
       ]);
       this.map.setPaintProperty('toyama-buildings-3d', 'fill-extrusion-opacity', isNight ? 0.92 : 0.88);
+    }
+
+    // Tateyama mountain hillshade tone
+    if (this.map.getLayer('tateyama-hillshade')) {
+      this.map.setPaintProperty('tateyama-hillshade', 'hillshade-shadow-color', isNight ? '#060a14' : '#4d5d73');
+      this.map.setPaintProperty(
+        'tateyama-hillshade',
+        'hillshade-highlight-color',
+        isNight ? '#283958' : isSunset ? '#ffd8bd' : '#ffffff',
+      );
+      this.map.setPaintProperty('tateyama-hillshade', 'hillshade-exaggeration', isNight ? 0.55 : 0.42);
     }
 
     // Track casing, bus visibility, and station pins/labels

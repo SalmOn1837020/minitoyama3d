@@ -1,4 +1,5 @@
 import maplibregl from 'maplibre-gl';
+import { registerFlatPlainDemProtocol } from './flatPlainDem';
 import { MapLightingController, type LightingPhase } from './lighting';
 import type { ActiveVehicle, ToyamaDataset, TransitStation } from '../transit/engine';
 
@@ -19,11 +20,14 @@ export const VIEW_PRESETS: Record<
 };
 
 const BUILDINGS_3D_LAYER_ID = 'toyama-buildings-3d';
+const TATEYAMA_DEM_SOURCE_ID = 'tateyama-flat-plain-dem';
+const TATEYAMA_HILLSHADE_LAYER_ID = 'tateyama-hillshade';
 const VEHICLE_HITS_SOURCE_ID = 'vehicle-hits';
 
 export interface ToyamaMapHandle {
   map: maplibregl.Map;
   setBuildings3dEnabled(enabled: boolean): void;
+  setMountains3dEnabled(enabled: boolean): void;
   setLighting(phase: LightingPhase): void;
   setLineFilter(visibleLines: Set<string>): void;
   updateHitPoints(vehicles: ActiveVehicle[]): void;
@@ -38,6 +42,7 @@ export function createToyamaMap(
   onSelectVehicle: (vehicleId: string) => void,
   onSelectStation: (station: TransitStation) => void,
 ): Promise<ToyamaMapHandle> {
+  registerFlatPlainDemProtocol();
   const preset = VIEW_PRESETS[initialView];
 
   const map = new maplibregl.Map({
@@ -56,6 +61,35 @@ export function createToyamaMap(
 
   return new Promise((resolve) => {
     map.on('load', () => {
+      // Flat-plain DEM: plains (<= 180m) stay strictly 0m flat, while Tateyama Alps rise in 3D on the skyline
+      map.addSource(TATEYAMA_DEM_SOURCE_ID, {
+        type: 'raster-dem',
+        tiles: ['flat-plain-dem://{z}/{x}/{y}'],
+        encoding: 'terrarium',
+        tileSize: 256,
+        maxzoom: 12,
+      });
+
+      map.setTerrain({ source: TATEYAMA_DEM_SOURCE_ID, exaggeration: 1.55 });
+
+      const firstSymbolId = map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
+
+      // Hillshade on the clamped DEM shades ONLY mountain ridges above 180m (plain stays completely clean)
+      map.addLayer(
+        {
+          id: TATEYAMA_HILLSHADE_LAYER_ID,
+          type: 'hillshade',
+          source: TATEYAMA_DEM_SOURCE_ID,
+          paint: {
+            'hillshade-exaggeration': 0.42,
+            'hillshade-shadow-color': '#4d5d73',
+            'hillshade-highlight-color': '#ffffff',
+            'hillshade-accent-color': '#64748b',
+          },
+        },
+        firstSymbolId,
+      );
+
       if (typeof map.setSky === 'function') {
         map.setSky({
           'sky-color': '#cbd7e6',
@@ -69,7 +103,6 @@ export function createToyamaMap(
 
       // 3D buildings extruded from OpenFreeMap OpenMapTiles building footprints
       if (map.getSource('openmaptiles')) {
-        const firstSymbolId = map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
         map.addLayer(
           {
             id: BUILDINGS_3D_LAYER_ID,
@@ -108,10 +141,11 @@ export function createToyamaMap(
         );
       }
 
-      // Separate rail/tram tracks from bus corridors for clean visual hierarchy
+      // Separate rail/tram tracks, bus corridors, and airport flight paths
       const lineByCode = new Map(dataset.lines.map((l) => [l.code, l]));
       const railTramFeatures: GeoJSON.Feature<GeoJSON.LineString>[] = [];
       const busFeatures: GeoJSON.Feature<GeoJSON.LineString>[] = [];
+      const flightFeatures: GeoJSON.Feature<GeoJSON.LineString>[] = [];
 
       for (const [lineCode, polylines] of Object.entries(dataset.lineTracks)) {
         const meta = lineByCode.get(lineCode);
@@ -123,10 +157,29 @@ export function createToyamaMap(
             properties: { line: lineCode, color: meta.color, weight },
             geometry: { type: 'LineString', coordinates: coords },
           };
-          if (meta.vehicleType === 'bus') busFeatures.push(feature);
+          if (meta.vehicleType === 'flight') flightFeatures.push(feature);
+          else if (meta.vehicleType === 'bus') busFeatures.push(feature);
           else railTramFeatures.push(feature);
         }
       }
+
+      map.addSource('flight-routes', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: flightFeatures },
+      });
+
+      map.addLayer({
+        id: 'flight-routes-line',
+        type: 'line',
+        source: 'flight-routes',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.4, 14, 2.4],
+          'line-dasharray': [4, 4],
+          'line-opacity': 0.55,
+        },
+      });
 
       map.addSource('bus-routes', {
         type: 'geojson',
@@ -332,6 +385,12 @@ export function createToyamaMap(
             map.setLayoutProperty(BUILDINGS_3D_LAYER_ID, 'visibility', enabled ? 'visible' : 'none');
           }
         },
+        setMountains3dEnabled(enabled: boolean) {
+          map.setTerrain(enabled ? { source: TATEYAMA_DEM_SOURCE_ID, exaggeration: 1.55 } : null);
+          if (map.getLayer(TATEYAMA_HILLSHADE_LAYER_ID)) {
+            map.setLayoutProperty(TATEYAMA_HILLSHADE_LAYER_ID, 'visibility', enabled ? 'visible' : 'none');
+          }
+        },
         setLighting(phase: LightingPhase) {
           lighting.apply(phase);
         },
@@ -340,6 +399,7 @@ export function createToyamaMap(
           map.setFilter('rail-tracks-casing', expr);
           map.setFilter('rail-tracks-line', expr);
           map.setFilter('bus-routes-line', expr);
+          map.setFilter('flight-routes-line', expr);
         },
         updateHitPoints(vehicles: ActiveVehicle[]) {
           const src = map.getSource(VEHICLE_HITS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;

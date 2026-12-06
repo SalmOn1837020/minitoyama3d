@@ -10,11 +10,33 @@ interface SmoothState {
   lng: number;
   lat: number;
   bearing: number;
-  line: string;
+  liveryKey: string;
   vehicleType: VehicleType;
   mesh: THREE.Group;
   ring: THREE.Mesh;
   delayRing: THREE.Mesh;
+}
+
+// Authentic Toyama tram livery palettes (Centram 3 colors, Portram 7 rainbow colors, Manyosen Aitram red/blue)
+const CENTRAM_COLORS = ['#f1f5f9', '#94a3b8', '#1e293b'];
+const PORTRAM_COLORS = ['#dc2626', '#ea580c', '#eab308', '#65a30d', '#16a34a', '#2563eb', '#7c3aed'];
+const MANYOSEN_COLORS = ['#dc2626', '#dc2626', '#0284c7'];
+
+function hashStr(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function resolveLiveryColor(v: ActiveVehicle): string {
+  const seed = hashStr(v.vehicleLabel || v.tripId);
+  if (v.line === 'tram_3') return CENTRAM_COLORS[seed % CENTRAM_COLORS.length];
+  if (v.line === 'tram_456') return PORTRAM_COLORS[seed % PORTRAM_COLORS.length];
+  if (v.line === 'manyosen') return MANYOSEN_COLORS[seed % MANYOSEN_COLORS.length];
+  return v.color;
 }
 
 function lerpAngleDeg(from: number, to: number, t: number): number {
@@ -32,6 +54,7 @@ const SHARED = {
   glass: new THREE.MeshStandardMaterial({ color: 0x161b26, roughness: 0.18, metalness: 0.65 }),
   head: new THREE.MeshBasicMaterial({ color: 0xffefc2 }),
   tail: new THREE.MeshBasicMaterial({ color: 0xe11d48 }),
+  navGreen: new THREE.MeshBasicMaterial({ color: 0x22c55e }),
   panto: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 }),
   ring: new THREE.MeshBasicMaterial({ color: 0x2563eb, side: THREE.DoubleSide }),
   delayRing: new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide }),
@@ -214,7 +237,65 @@ function buildBusMesh(colorHex: string): { group: THREE.Group; ring: THREE.Mesh;
   return { group, ...addRings(group, 5.2, 6.8) };
 }
 
+// Commercial jetliner (Toyama Kitokito Airport ANA / regional jet silhouette), nose along +Y
+function buildFlightMesh(): { group: THREE.Group; ring: THREE.Mesh; delayRing: THREE.Mesh } {
+  const group = new THREE.Group();
+
+  // Fuselage cylinder along Y
+  const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.4, 24, 10), SHARED.ivory);
+  fuselage.position.set(0, 0, 2.2);
+  group.add(fuselage);
+
+  // Nose cone (+Y)
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(1.7, 5.2, 10), SHARED.ivory);
+  nose.position.set(0, 14.5, 2.2);
+  group.add(nose);
+
+  // Cockpit / cabin window band
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.46, 18.5, 0.72), SHARED.glass);
+  cabin.position.set(0, 1.2, 2.5);
+  group.add(cabin);
+
+  // Main swept wings
+  const wingGeo = new THREE.BoxGeometry(26, 4.2, 0.55);
+  const wings = new THREE.Mesh(wingGeo, SHARED.silver);
+  wings.position.set(0, -0.5, 1.8);
+  group.add(wings);
+
+  // Under-wing twin jet engines (ANA cobalt blue)
+  for (const ex of [-5.2, 5.2]) {
+    const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.85, 4.4, 8), SHARED.w7Blue);
+    eng.position.set(ex, 1.2, 1.1);
+    group.add(eng);
+  }
+
+  // Tailplane & vertical stabilizer (ANA cobalt blue)
+  const hTail = new THREE.Mesh(new THREE.BoxGeometry(10.5, 2.4, 0.42), SHARED.silver);
+  hTail.position.set(0, -11.0, 2.6);
+  group.add(hTail);
+
+  const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.55, 5.0, 6.0), SHARED.w7Blue);
+  vFin.position.set(0, -10.5, 5.2);
+  group.add(vFin);
+
+  // Wingtip navigation lights (port red -X, starboard green +X) & landing light (+Y)
+  const portLight = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), SHARED.tail);
+  portLight.position.set(-13.1, -0.5, 2.0);
+  group.add(portLight);
+
+  const stbdLight = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), SHARED.navGreen);
+  stbdLight.position.set(13.1, -0.5, 2.0);
+  group.add(stbdLight);
+
+  const noseLight = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.5, 0.5), SHARED.head);
+  noseLight.position.set(0, 16.5, 1.6);
+  group.add(noseLight);
+
+  return { group, ...addRings(group, 14, 17.5) };
+}
+
 function buildVehicleMesh(type: VehicleType, colorHex: string): { group: THREE.Group; ring: THREE.Mesh; delayRing: THREE.Mesh } {
+  if (type === 'flight') return buildFlightMesh();
   if (type === 'shinkansen') return buildShinkansenMesh();
   if (type === 'rail') return buildRailMesh(colorHex);
   if (type === 'bus') return buildBusMesh(colorHex);
@@ -351,16 +432,18 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
 
     for (const v of this.vehicles) {
       activeIds.add(v.id);
+      const liveryColor = resolveLiveryColor(v);
+      const liveryKey = `${v.vehicleType}:${liveryColor}`;
       let state = this.smoothMap.get(v.id);
-      if (!state || state.line !== v.line || state.vehicleType !== v.vehicleType) {
+      if (!state || state.liveryKey !== liveryKey) {
         if (state) this.scene.remove(state.mesh);
-        const built = buildVehicleMesh(v.vehicleType, v.color);
+        const built = buildVehicleMesh(v.vehicleType, liveryColor);
         this.scene.add(built.group);
         state = {
           lng: v.lng,
           lat: v.lat,
           bearing: v.bearing,
-          line: v.line,
+          liveryKey,
           vehicleType: v.vehicleType,
           mesh: built.group,
           ring: built.ring,
@@ -381,16 +464,31 @@ export class TramLayer implements maplibregl.CustomLayerInterface {
         state.bearing = lerpAngleDeg(state.bearing, v.bearing, alpha);
       }
 
-      const mc = maplibregl.MercatorCoordinate.fromLngLat([state.lng, state.lat], 0);
+      // Query clamped terrain elevation: 0m across all plains, real altitude on Tateyama/Gokayama mountains
+      const groundElev = this.map.queryTerrainElevation([state.lng, state.lat]) ?? 0;
+      const zLift =
+        v.vehicleType === 'flight'
+          ? v.altitudeMeters + 1.5
+          : v.vehicleType === 'shinkansen'
+            ? 8.5
+            : 0.6;
+      const mc = maplibregl.MercatorCoordinate.fromLngLat([state.lng, state.lat], groundElev + zLift);
       const xMeters = (mc.x - this.originMercator.x) / this.meterScale;
       const yMeters = -(mc.y - this.originMercator.y) / this.meterScale;
+      const zMeters = (mc.z - this.originMercator.z) / this.meterScale;
 
-      // Elevate Shinkansen slightly onto its viaduct deck above street level
-      const zLift = v.vehicleType === 'shinkansen' ? 8.5 : 0.6;
-      const typeMul = v.vehicleType === 'bus' ? 0.78 : v.vehicleType === 'shinkansen' ? 1.15 : 1.0;
+      const typeMul =
+        v.vehicleType === 'bus'
+          ? 0.78
+          : v.vehicleType === 'shinkansen'
+            ? 1.15
+            : v.vehicleType === 'flight'
+              ? 1.35
+              : 1.0;
 
-      state.mesh.position.set(xMeters, yMeters, zLift);
-      state.mesh.rotation.set(0, 0, (-state.bearing * Math.PI) / 180);
+      state.mesh.position.set(xMeters, yMeters, zMeters);
+      state.mesh.rotation.order = 'ZXY';
+      state.mesh.rotation.set((v.pitchDeg * Math.PI) / 180, 0, (-state.bearing * Math.PI) / 180);
       state.mesh.scale.setScalar(baseScale * typeMul);
       const isSelected = v.id === this.selectedId;
       state.ring.visible = isSelected;

@@ -72,11 +72,15 @@
           <button type="button" id="btn-buildings" class="action-btn is-active" aria-pressed="true">
             3D建物
           </button>
+          <button type="button" id="btn-mountains" class="action-btn is-active" aria-pressed="true">
+            立山3D
+          </button>
         </nav>
       </header>
 
       <main class="stage" aria-label="3D市内電車マップ">
         <div id="map" class="map-canvas" role="application" aria-label="富山市3D地図と路面電車位置"></div>
+        <canvas id="weather-canvas" class="weather-canvas" aria-hidden="true"></canvas>
 
         <noscript>
           <div class="noscript-notice">
@@ -116,6 +120,15 @@
               autocomplete="off"
             />
             <div id="search-results" class="search-results" hidden role="listbox" aria-label="検索候補"></div>
+            <div class="weather-row" aria-label="富山の天気と天候エフェクト">
+              <span id="weather-info" class="weather-info">富山 --°C</span>
+              <div class="weather-group" role="group" aria-label="天候表示切替">
+                <button type="button" data-weather="auto" class="weather-btn is-active" aria-pressed="true">自動</button>
+                <button type="button" data-weather="clear" class="weather-btn" aria-pressed="false">晴</button>
+                <button type="button" data-weather="rain" class="weather-btn" aria-pressed="false">雨</button>
+                <button type="button" data-weather="snow" class="weather-btn" aria-pressed="false">雪</button>
+              </div>
+            </div>
           </section>
 
           <section id="time-scrubber" class="panel-section" hidden aria-label="時刻シミュレーション">
@@ -239,8 +252,9 @@
         </aside>
 
         <footer class="map-credits" aria-label="データ出典">
-          <span>交通データ: 富山地方鉄道・万葉線 GTFS-JP/RT (CC0)</span>
-          <span>地図・3D建物・鉄道軌道: OpenFreeMap / OpenStreetMap</span>
+          <span>交通: 富山地鉄・万葉線・加越能・富山市 GTFS (CC0)</span>
+          <span>地図・建物・軌道: OpenFreeMap / OSM</span>
+          <span>標高・気象: AWS Terrain / Open-Meteo</span>
         </footer>
       </main>
     </div>

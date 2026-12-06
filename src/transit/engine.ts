@@ -1,6 +1,6 @@
 import type { RtFeedKey, RtSnapshot, RtVehicle } from './decodeGtfsRt.ts';
 
-export type VehicleType = 'shinkansen' | 'rail' | 'tram' | 'bus';
+export type VehicleType = 'flight' | 'shinkansen' | 'rail' | 'tram' | 'bus';
 
 export interface TransitLine {
   code: string;
@@ -8,7 +8,7 @@ export interface TransitLine {
   desc: string;
   color: string;
   vehicleType: VehicleType;
-  feed: RtFeedKey | 'rail';
+  feed: RtFeedKey | 'rail' | 'sekaiisan' | 'maidohaya';
   hasRt: boolean;
 }
 
@@ -80,6 +80,8 @@ export interface ActiveVehicle {
   lng: number;
   lat: number;
   bearing: number;
+  altitudeMeters: number;
+  pitchDeg: number;
   source: 'live' | 'gtfs-schedule' | 'rail-schedule';
   delaySec: number;
   currentStop: string;
@@ -191,6 +193,23 @@ export function getDayLabelJst(epochMs: number, calendars: Record<string, Calend
   return dayOfWeek === 6 ? '土曜' : '土日祝';
 }
 
+function computeFlightAttitude(
+  trip: TransitTrip,
+  alongMeters: number,
+  totalLen: number,
+): { altitudeMeters: number; pitchDeg: number } {
+  const isDep = trip.shapeId === 'rail:flight_dep';
+  const distFromRunway = isDep ? alongMeters : Math.max(0, totalLen - alongMeters);
+  // Runway roll (~1.6km) at 0m, then smooth climb/descent to 1,600m cruising altitude over Toyama Bay
+  if (distFromRunway <= 1600) return { altitudeMeters: 0, pitchDeg: 0 };
+  const climbDist = distFromRunway - 1600;
+  const frac = Math.min(1, climbDist / 16000);
+  const smooth = frac * (2 - frac);
+  const altitudeMeters = Math.round(smooth * 1600);
+  const pitchDeg = frac < 0.92 ? (isDep ? 8 : -6) : 0;
+  return { altitudeMeters, pitchDeg };
+}
+
 function interpolateTrip(
   trip: TransitTrip,
   effectiveSec: number,
@@ -202,6 +221,7 @@ function interpolateTrip(
   lng: number;
   lat: number;
   bearing: number;
+  alongMeters: number;
   currentStop: string;
   nextStop: string;
   upcomingStops: UpcomingStop[];
@@ -223,6 +243,7 @@ function interpolateTrip(
       const nextIdx = stops[Math.min(i + 1, stops.length - 1)][3];
       return {
         ...pt,
+        alongMeters: along,
         currentStop: stopNames[nameIdx] ?? '',
         nextStop: stopNames[nextIdx] ?? '',
         upcomingStops: collectUpcoming(i + 1),
@@ -238,6 +259,7 @@ function interpolateTrip(
         const pt = pointAlongShape(coords, cum, pos);
         return {
           ...pt,
+          alongMeters: pos,
           currentStop: stopNames[nameIdx] ?? '',
           nextStop: stopNames[nextNameIdx] ?? '',
           upcomingStops: collectUpcoming(i + 1),
@@ -338,6 +360,8 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       lng: useSnapped ? snapped.lng : v.lng,
       lat: useSnapped ? snapped.lat : v.lat,
       bearing: typeof v.bearing === 'number' && v.bearing > 0 ? v.bearing : snapped.bearing,
+      altitudeMeters: 0,
+      pitchDeg: 0,
       source: 'live',
       delaySec,
       currentStop,
@@ -364,6 +388,8 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       lng: v.lng,
       lat: v.lat,
       bearing: v.bearing ?? 0,
+      altitudeMeters: 0,
+      pitchDeg: 0,
       source: 'live',
       delaySec: 0,
       currentStop: '運行中',
@@ -394,6 +420,11 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
     const pos = interpolateTrip(trip, effectiveSec, shape.coords, cum, dataset.stopNames, delaySec);
     if (!pos) continue;
 
+    const attitude =
+      lineMeta.vehicleType === 'flight'
+        ? computeFlightAttitude(trip, pos.alongMeters, shape.length)
+        : { altitudeMeters: 0, pitchDeg: 0 };
+
     results.push({
       id: trip.id,
       tripId: trip.id,
@@ -404,6 +435,8 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       lng: pos.lng,
       lat: pos.lat,
       bearing: pos.bearing,
+      altitudeMeters: attitude.altitudeMeters,
+      pitchDeg: attitude.pitchDeg,
       source: lineMeta.feed === 'rail' ? 'rail-schedule' : 'gtfs-schedule',
       delaySec,
       currentStop: pos.currentStop,

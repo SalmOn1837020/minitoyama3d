@@ -6,17 +6,20 @@ const METERS_PER_LAT = 110970;
 const METERS_PER_LNG = 111320 * Math.cos((36.7 * Math.PI) / 180);
 
 const LINES = [
-  { code: 'shinkansen', name: '北陸新幹線', desc: '黒部宇奈月温泉 ⇄ 富山 ⇄ 新高岡', color: '#004b93', vehicleType: 'shinkansen', feed: 'rail', hasRt: false },
+  { code: 'toyama_flight', name: '富山きときと空港', desc: '羽田・札幌・国際線フライト（TOY）', color: '#0284c7', vehicleType: 'flight', feed: 'rail', hasRt: false },
+  { code: 'shinkansen', name: '北陸新幹線', desc: 'かがやき・はくたか・つるぎ', color: '#004b93', vehicleType: 'shinkansen', feed: 'rail', hasRt: false },
   { code: 'ainokaze', name: 'あいの風とやま鉄道', desc: '泊 ⇄ 魚津 ⇄ 富山 ⇄ 高岡 ⇄ 石動', color: '#00a0e9', vehicleType: 'rail', feed: 'rail', hasRt: false },
-  { code: 'jr_takayama', name: 'JR高山本線', desc: '富山 ⇄ 速星 ⇄ 越中八尾 ⇄ 猪谷', color: '#9a4a12', vehicleType: 'rail', feed: 'rail', hasRt: false },
+  { code: 'jr_takayama', name: 'JR高山本線', desc: '特急ひだ・普通（富山 ⇄ 猪谷）', color: '#9a4a12', vehicleType: 'rail', feed: 'rail', hasRt: false },
   { code: 'jr_himi', name: 'JR氷見線', desc: '高岡 ⇄ 雨晴 ⇄ 氷見', color: '#d97706', vehicleType: 'rail', feed: 'rail', hasRt: false },
   { code: 'jr_johana', name: 'JR城端線', desc: '高岡 ⇄ 新高岡 ⇄ 砺波 ⇄ 城端', color: '#15803d', vehicleType: 'rail', feed: 'rail', hasRt: false },
   { code: 'chitetsu_rail', name: '富山地鉄 鉄道線', desc: '本線・立山線・不二越上滝線', color: '#c0392b', vehicleType: 'rail', feed: 'rail', hasRt: false },
   { code: 'tram_12', name: '富山市内電車 1・2系統', desc: '南富山駅前 ⇄ 富山駅 ⇄ 富山大学前', color: '#1b66c9', vehicleType: 'tram', feed: 'tram', hasRt: true },
   { code: 'tram_3', name: '富山市内電車 3系統', desc: '環状線（セントラム）', color: '#1f8a5b', vehicleType: 'tram', feed: 'tram', hasRt: true },
-  { code: 'tram_456', name: '富山市内電車 4〜6系統', desc: '富山港線（岩瀬浜 ⇄ 富山駅 ⇄ 市内）', color: '#0e7490', vehicleType: 'tram', feed: 'tram', hasRt: true },
+  { code: 'tram_456', name: '富山市内電車 4〜6系統', desc: '富山港線（ポートラム）', color: '#0e7490', vehicleType: 'tram', feed: 'tram', hasRt: true },
   { code: 'manyosen', name: '万葉線', desc: '高岡駅 ⇄ 中新湊 ⇄ 越ノ潟', color: '#e11d48', vehicleType: 'tram', feed: 'manyosen', hasRt: true },
   { code: 'chitetsu_bus', name: '富山地鉄バス', desc: '富山市・県内路線バス', color: '#6d28d9', vehicleType: 'bus', feed: 'bus', hasRt: true },
+  { code: 'sekaiisan_bus', name: '世界遺産バス', desc: '高岡 ⇄ 五箇山 ⇄ 白川郷（加越能）', color: '#b45309', vehicleType: 'bus', feed: 'sekaiisan', hasRt: false },
+  { code: 'maidohaya_bus', name: 'まいどはやバス', desc: '富山市街循環コミュニティバス', color: '#db2777', vehicleType: 'bus', feed: 'maidohaya', hasRt: false },
 ];
 
 function splitCsvLine(line) {
@@ -317,6 +320,26 @@ loadGtfsFeed({
   mapLine: () => 'chitetsu_bus',
 });
 
+// 3b. Kaetsunou World Heritage Bus (Takaoka <-> Gokayama <-> Shirakawa-go, official CC0 GTFS)
+loadGtfsFeed({
+  dir: path.resolve('data/raw/sekaiisan'),
+  feedKey: 'sekaiisan',
+  simplifyTol: 4,
+  includeStations: false,
+  maxTrackShapesPerLine: 4,
+  mapLine: () => 'sekaiisan_bus',
+});
+
+// 3c. Toyama City Maidohaya Community Loop Bus (official CC0 GTFS)
+loadGtfsFeed({
+  dir: path.resolve('data/raw/maidohaya'),
+  feedKey: 'maidohaya',
+  simplifyTol: 0,
+  includeStations: false,
+  maxTrackShapesPerLine: 4,
+  mapLine: () => 'maidohaya_bus',
+});
+
 // 4. Toyama Major Railways (merge both OSM dumps, route station-to-station via Dijkstra on real OSM rail nodes!)
 const osmNodes = new Map();
 const osmWays = new Map(); // id -> { nodes: number[], tags: object }
@@ -591,7 +614,7 @@ function addRailCorridor({
   console.log(`Built rail [${idPrefix}]: ${added} trips, ${fwdCoords.length} pts (${(totalLen / 1000).toFixed(1)} km)`);
 }
 
-// 北陸新幹線（県内区間: 黒部宇奈月温泉 ⇄ 富山 ⇄ 新高岡）
+// 北陸新幹線（県内区間: はくたか各駅・かがやき速達・つるぎシャトル）
 addRailCorridor({
   idPrefix: 'shinkansen',
   line: 'shinkansen',
@@ -601,11 +624,28 @@ addRailCorridor({
     ['富山', 12],
     ['新高岡', 20],
   ],
-  departuresFwd: [[6, 22, 30, 5]],
-  departuresRev: [[6, 22, 30, 18]],
-  headsignFwd: '金沢・敦賀方面（はくたか・つるぎ）',
-  headsignRev: '東京方面（かがやき・はくたか）',
+  departuresFwd: [[6, 22, 40, 5]],
+  departuresRev: [[6, 22, 40, 22]],
+  headsignFwd: '金沢・敦賀行（はくたか）',
+  headsignRev: '東京行（はくたか）',
   dwellSec: 60,
+});
+
+// 北陸新幹線 かがやき速達（富山のみ停車・通過表現）
+addRailCorridor({
+  idPrefix: 'shinkansen_kagayaki',
+  line: 'shinkansen',
+  wayIds: [...new Set([...waysFromRelation(17348677), ...waysByName((n) => n.includes('北陸新幹線'))])],
+  stationDefs: [
+    ['黒部宇奈月温泉', 0],
+    ['富山', 10],
+    ['新高岡', 17],
+  ],
+  departuresFwd: [[7, 10, 45, 15], [17, 21, 45, 10]],
+  departuresRev: [[7, 10, 45, 0], [17, 21, 45, 30]],
+  headsignFwd: '金沢・敦賀行（かがやき速達）',
+  headsignRev: '東京行（かがやき速達）',
+  dwellSec: 45,
 });
 
 // あいの風とやま鉄道（泊 ⇄ 魚津 ⇄ 富山 ⇄ 高岡 ⇄ 石動 — exact OSM tracks!)
@@ -635,14 +675,14 @@ addRailCorridor({
     ['福岡', 81],
     ['石動', 87],
   ],
-  departuresFwd: [[6, 9, 20, 0], [9, 16, 30, 15], [16, 22, 20, 10]],
-  departuresRev: [[6, 9, 20, 10], [9, 16, 30, 0], [16, 22, 20, 0]],
+  departuresFwd: [[6, 9, 15, 0], [9, 16, 28, 12], [16, 22, 18, 8]],
+  departuresRev: [[6, 9, 15, 7], [9, 16, 28, 0], [16, 22, 18, 0]],
   headsignFwd: '高岡・金沢方面（普通）',
   headsignRev: '魚津・泊方面（普通）',
   dwellSec: 35,
 });
 
-// JR高山本線（富山 ⇄ 速星 ⇄ 越中八尾 ⇄ 猪谷）
+// JR高山本線（普通 + 特急「ひだ」）
 addRailCorridor({
   idPrefix: 'jr_takayama',
   line: 'jr_takayama',
@@ -661,9 +701,26 @@ addRailCorridor({
   ],
   departuresFwd: [[6, 21, 55, 10]],
   departuresRev: [[6, 21, 55, 35]],
-  headsignFwd: '越中八尾・猪谷方面',
-  headsignRev: '富山行',
+  headsignFwd: '越中八尾・猪谷行（普通）',
+  headsignRev: '富山行（普通）',
   dwellSec: 30,
+});
+
+addRailCorridor({
+  idPrefix: 'jr_hida',
+  line: 'jr_takayama',
+  wayIds: [...new Set([...waysFromRelation(1952692), ...waysByName((n) => n.includes('高山本線'))])],
+  stationDefs: [
+    ['富山', 0],
+    ['速星', 11],
+    ['越中八尾', 20],
+    ['猪谷', 41],
+  ],
+  departuresFwd: [[7, 18, 180, 50]],
+  departuresRev: [[9, 20, 180, 20]],
+  headsignFwd: '名古屋行（特急ひだ）',
+  headsignRev: '富山行（特急ひだ）',
+  dwellSec: 40,
 });
 
 // JR氷見線（高岡 ⇄ 雨晴 ⇄ 氷見）
@@ -791,6 +848,109 @@ addRailCorridor({
   headsignRev: '電鉄富山行',
   dwellSec: 25,
 });
+
+// 富山きときと空港（TOY）発着フライト — 神通川河川敷 RWY 02/20 ⇄ 富山湾上空
+(() => {
+  addStation('富山きときと空港', 137.1875, 36.6483, 'rail');
+
+  // Departure from Runway 02 (northbound over Jinzu River -> Toyama Bay -> east toward Haneda/Sapporo)
+  const depCoords = [
+    [137.1856, 36.6398],
+    [137.1875, 36.6483],
+    [137.1894, 36.6568],
+    [137.1935, 36.6780],
+    [137.2000, 36.7150],
+    [137.2120, 36.7680],
+    [137.2450, 36.8200],
+    [137.3100, 36.8550],
+    [137.4100, 36.8750],
+    [137.5400, 36.8750],
+  ];
+  // Arrival onto Runway 20 (from Toyama Bay -> final approach over Toyama City -> Jinzu River runway)
+  const arrCoords = [
+    [137.5200, 36.8900],
+    [137.3900, 36.8850],
+    [137.2850, 36.8550],
+    [137.2220, 36.8050],
+    [137.2010, 36.7420],
+    [137.1930, 36.6880],
+    [137.1894, 36.6568],
+    [137.1875, 36.6483],
+    [137.1856, 36.6398],
+  ];
+
+  const depLen = polylineLength(depCoords);
+  const arrLen = polylineLength(arrCoords);
+  shapes['rail:flight_dep'] = { coords: depCoords, length: depLen };
+  shapes['rail:flight_arr'] = { coords: arrCoords, length: arrLen };
+  lineTracks['toyama_flight'].push(depCoords, arrCoords);
+
+  const airportIdx = internStopName('富山きときと空港');
+  const bayIdx = internStopName('富山湾上空');
+  const hndIdx = internStopName('羽田・各地方面');
+
+  // Realistic published Toyama Airport departure & arrival slots (JST minutes from midnight)
+  const depSlots = [
+    [7 * 60 + 25, '羽田行（ANA312便）'],
+    [8 * 60 + 2, '羽田行（ANA314便）'],
+    [10 * 60 + 45, '羽田行（ANA316便）'],
+    [12 * 60 + 20, '札幌・新千歳行（ANA1181便）'],
+    [13 * 60 + 15, '台北行（中華航空）'],
+    [15 * 60 + 45, '羽田行（ANA318便）'],
+    [18 * 60 + 5, '羽田行（ANA320便）'],
+    [20 * 60 + 15, '羽田行（ANA322便）'],
+  ];
+  const arrSlots = [
+    [7 * 60 + 56, '羽田発 富山着（ANA311便）'],
+    [9 * 60 + 55, '羽田発 富山着（ANA313便）'],
+    [11 * 60 + 40, '札幌発 富山着（ANA1182便）'],
+    [12 * 60 + 10, '台北発 富山着（中華航空）'],
+    [14 * 60 + 55, '羽田発 富山着（ANA315便）'],
+    [17 * 60 + 15, '羽田発 富山着（ANA317便）'],
+    [19 * 60 + 30, '羽田発 富山着（ANA319便）'],
+    [21 * 60 + 40, '羽田発 富山着（ANA321便）'],
+  ];
+
+  depSlots.forEach(([min, headsign], idx) => {
+    const t0 = min * 60;
+    const stops = [
+      [t0, t0 + 40, 0, airportIdx],
+      [t0 + 260, t0 + 260, Math.round(depLen * 0.45), bayIdx],
+      [t0 + 520, t0 + 520, depLen, hndIdx],
+    ];
+    trips.push({
+      id: `rail:flight_dep_${idx}`,
+      line: 'toyama_flight',
+      service: 'rail:daily',
+      headsign,
+      shapeId: 'rail:flight_dep',
+      start: stops[0][0],
+      end: stops[stops.length - 1][1],
+      stops,
+    });
+  });
+
+  arrSlots.forEach(([min, headsign], idx) => {
+    const tLand = min * 60;
+    const t0 = tLand - 520;
+    const stops = [
+      [t0, t0, 0, hndIdx],
+      [t0 + 260, t0 + 260, Math.round(arrLen * 0.55), bayIdx],
+      [tLand, tLand + 45, arrLen, airportIdx],
+    ];
+    trips.push({
+      id: `rail:flight_arr_${idx}`,
+      line: 'toyama_flight',
+      service: 'rail:daily',
+      headsign,
+      shapeId: 'rail:flight_arr',
+      start: stops[0][0],
+      end: stops[stops.length - 1][1],
+      stops,
+    });
+  });
+  console.log(`Built flights [toyama_flight]: ${depSlots.length + arrSlots.length} flights`);
+})();
 
 const payload = {
   meta: {

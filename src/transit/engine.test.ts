@@ -12,6 +12,8 @@ import {
   type ToyamaDataset,
 } from './engine.ts';
 import { resolveLightingPhase } from '../map/lighting.ts';
+import { clampPlainElevation } from '../map/flatPlainDem.ts';
+import { classifyWmoCode } from '../render/WeatherOverlay.ts';
 
 const dataset: ToyamaDataset = JSON.parse(
   fs.readFileSync(path.resolve('public/data/toyama.json'), 'utf8'),
@@ -190,4 +192,37 @@ test('computeStationDepartures returns sorted departures with live delay applied
   assert.ok(shifted, 'Delayed trip should still appear in departure board');
   assert.equal(shifted.delaySec, 300);
   assert.equal(shifted.depSec, deps[0].depSec + 300);
+});
+
+test('flat-plain DEM clamps Toyama plain to 0m while preserving Tateyama peaks, and Toyama flights climb smoothly', () => {
+  // Plain elevations (Iwasehama 2m, Toyama Station 10m, Airport 26m, Takaoka 10m, Tateyama town 110m) must stay 0m
+  assert.equal(clampPlainElevation(2), 0);
+  assert.equal(clampPlainElevation(10), 0);
+  assert.equal(clampPlainElevation(180), 0);
+  // Mt. Tateyama peak (3,015m) stays dramatic 3D alpine relief
+  assert.ok(clampPlainElevation(3015) > 2700, 'Expected Tateyama peak > 2700m after plain clamp');
+
+  // Weather code classification
+  assert.equal(classifyWmoCode(73, 0, 0).effect, 'snow');
+  assert.equal(classifyWmoCode(61, 0, 1.2).effect, 'rain');
+  assert.equal(classifyWmoCode(1, 0, 0).effect, 'clear');
+
+  // Toyama Airport flight active at 08:06 JST (ANA314 departed 08:02) with positive altitude over Toyama Bay
+  const vehicles = computeActiveVehicles({
+    dataset,
+    shapeIndex,
+    tripById,
+    lineByCode,
+    epochMs: Date.parse('2026-06-08T08:06:00+09:00'),
+    rt: null,
+    liveMode: false,
+    visibleLines: allLines,
+  });
+  const flight = vehicles.find((v) => v.vehicleType === 'flight');
+  assert.ok(flight, 'Expected ANA314 Toyama Airport departure active at 08:06 JST');
+  assert.ok(flight.altitudeMeters > 200, `Expected climbing flight altitude > 200m, got ${flight.altitudeMeters}`);
+
+  // World Heritage Bus & Maidohaya Bus included in dataset
+  assert.ok(dataset.trips.some((t) => t.line === 'sekaiisan_bus'), 'Expected World Heritage Bus trips');
+  assert.ok(dataset.trips.some((t) => t.line === 'maidohaya_bus'), 'Expected Maidohaya Bus trips');
 });
