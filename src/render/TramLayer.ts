@@ -61,6 +61,10 @@ const SHARED = {
   ring: new THREE.MeshBasicMaterial({ color: 0x2563eb, side: THREE.DoubleSide }),
   delayRing: new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide }),
   signalRing: new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }),
+  stopPillarNext: new THREE.MeshBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.72 }),
+  stopPillarLater: new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.58 }),
+  stopCapNext: new THREE.MeshBasicMaterial({ color: 0x60a5fa }),
+  stopCapLater: new THREE.MeshBasicMaterial({ color: 0xfbbf24 }),
 };
 
 const colorMatCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -333,6 +337,8 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
   private railDiagram: RailDiagram | null = null;
   private vehicles: ActiveVehicle[] = [];
   private smoothMap = new Map<string, SmoothState>();
+  private chaseStops: Array<{ lng: number; lat: number; isNext: boolean }> = [];
+  private stopBeacons: Array<{ group: THREE.Group; pillar: THREE.Mesh; cap: THREE.Mesh; base: THREE.Mesh }> = [];
   private selectedId: string | null = null;
   private chaseMode = false;
   private lastFrameMs = performance.now();
@@ -368,6 +374,10 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
 
   setChaseMode(active: boolean): void {
     this.chaseMode = active;
+  }
+
+  setChaseStops(stops: Array<{ lng: number; lat: number; isNext: boolean }>): void {
+    this.chaseStops = stops;
   }
 
   setLighting(phase: LightingPhase, secOfDay: number): void {
@@ -456,6 +466,10 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
       this.scene.remove(s.mesh);
     }
     this.smoothMap.clear();
+    for (const b of this.stopBeacons) {
+      this.scene.remove(b.group);
+    }
+    this.stopBeacons = [];
     this.renderer?.dispose();
     this.renderer = null;
     this.map = null;
@@ -554,6 +568,43 @@ export class TramLayer implements mapboxgl.CustomLayerInterface {
         this.scene.remove(state.mesh);
         this.smoothMap.delete(id);
       }
+    }
+
+    // 3D vertical beacons over upcoming stops in Window View so stations stand out cleanly at eye level
+    const beaconCount = this.chaseMode ? Math.min(4, this.chaseStops.length) : 0;
+    while (this.stopBeacons.length < beaconCount) {
+      const group = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.RingGeometry(2.4, 3.8, 20), SHARED.ring);
+      base.position.set(0, 0, 0.35);
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 22, 10), SHARED.stopPillarNext);
+      pillar.rotation.x = Math.PI / 2;
+      pillar.position.set(0, 0, 11.2);
+      const cap = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), SHARED.stopCapNext);
+      cap.position.set(0, 0, 23.5);
+      group.add(base, pillar, cap);
+      this.scene.add(group);
+      this.stopBeacons.push({ group, pillar, cap, base });
+    }
+    const beaconScale = Math.max(1.0, Math.min(3.5, Math.pow(2, 16.5 - zoom) * 0.75));
+    for (let i = 0; i < this.stopBeacons.length; i++) {
+      const b = this.stopBeacons[i];
+      if (i >= beaconCount) {
+        b.group.visible = false;
+        continue;
+      }
+      const st = this.chaseStops[i];
+      const elev = this.map.queryTerrainElevation([st.lng, st.lat], { exaggerated: true }) ?? 0;
+      const mc = mapboxgl.MercatorCoordinate.fromLngLat([st.lng, st.lat], Math.max(0, elev));
+      b.group.position.set(
+        (mc.x - this.originMercator.x) / this.meterScale,
+        -(mc.y - this.originMercator.y) / this.meterScale,
+        (mc.z - this.originMercator.z) / this.meterScale,
+      );
+      b.group.scale.setScalar(beaconScale * (st.isNext ? 1.15 : 0.8));
+      b.pillar.material = st.isNext ? SHARED.stopPillarNext : SHARED.stopPillarLater;
+      b.cap.material = st.isNext ? SHARED.stopCapNext : SHARED.stopCapLater;
+      b.base.material = st.isNext ? SHARED.ring : SHARED.delayRing;
+      b.group.visible = true;
     }
 
     this.camera.projectionMatrix.fromArray(matrix).multiply(this.originMatrix);

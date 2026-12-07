@@ -103,4 +103,8 @@ export function applyMapLighting(map: Map, phase: LightingPhase): void {
   }
   map.setPaintProperty('rail-stations-label', 'text-color', night ? '#a8b1ba' : '#55616b');
   map.setPaintProperty('rail-stations-label', 'text-halo-color', night ? '#20252b' : '#f7f8f9');
+  if (map.getLayer('chase-all-stations-label')) {
+    map.setPaintProperty('chase-all-stations-label', 'text-color', night ? '#f8fafc' : '#161a26');
+    map.setPaintProperty('chase-all-stations-label', 'text-halo-color', night ? '#111622' : '#ffffff');
+  }
 }

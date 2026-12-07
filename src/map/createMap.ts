@@ -31,6 +31,14 @@ export class MapboxAuthorizationError extends Error {
   }
 }
 
+export interface ChaseStopMarker {
+  name: string;
+  eta: string;
+  lng: number;
+  lat: number;
+  isNext: boolean;
+}
+
 export interface ToyamaMapHandle {
   railDiagram: RailDiagram;
   map: mapboxgl.Map;
@@ -38,6 +46,8 @@ export interface ToyamaMapHandle {
   setMountains3dEnabled(enabled: boolean): void;
   setSignalsEnabled(enabled: boolean): void;
   setTrafficEnabled(enabled: boolean): void;
+  setChaseMode(active: boolean): void;
+  setChaseStops(stops: ChaseStopMarker[]): void;
   setWaitingSignals(signalIds: ReadonlySet<string>): void;
   setLighting(phase: LightingPhase): void;
   setLineFilter(visibleLines: Set<string>): void;
@@ -340,6 +350,82 @@ export async function createToyamaMap(
       },
     });
 
+    // Window-View high-visibility labels for ALL nearby rail stations and tram stops (hidden outside chase mode)
+    map.addLayer({
+      id: 'chase-all-stations-label',
+      type: 'symbol',
+      slot: 'top',
+      source: 'transit-stations',
+      minzoom: 12.5,
+      layout: {
+        visibility: 'none',
+        'text-field': ['get', 'name'],
+        'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 17, 14.5],
+        'text-anchor': 'bottom',
+        'text-offset': [0, -1.1],
+        'text-padding': 4,
+      },
+      paint: {
+        'text-emissive-strength': 1,
+        'text-color': '#161a26',
+        'text-halo-color': '#ffffff',
+        'text-halo-width': 2.4,
+      },
+    });
+
+    // Window-View upcoming stops for the boarded vehicle (works for rail, tram, AND bus stops)
+    map.addSource('chase-upcoming-stops', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+    });
+
+    map.addLayer({
+      id: 'chase-upcoming-dot',
+      type: 'circle',
+      slot: 'top',
+      source: 'chase-upcoming-stops',
+      layout: { visibility: 'none' },
+      paint: {
+        'circle-emissive-strength': 1,
+        'circle-radius': ['case', ['==', ['get', 'isNext'], true], 7.5, 5.0],
+        'circle-color': ['case', ['==', ['get', 'isNext'], true], '#2563eb', '#f59e0b'],
+        'circle-stroke-color': '#ffffff',
+        'circle-stroke-width': 2.2,
+      },
+    });
+
+    map.addLayer({
+      id: 'chase-upcoming-label',
+      type: 'symbol',
+      slot: 'top',
+      source: 'chase-upcoming-stops',
+      layout: {
+        visibility: 'none',
+        'text-field': [
+          'case',
+          ['==', ['get', 'isNext'], true],
+          ['concat', '▶ ', ['get', 'name'], ' ', ['get', 'eta']],
+          ['get', 'name'],
+        ],
+        'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+        'text-size': ['case', ['==', ['get', 'isNext'], true], 15.5, 13.5],
+        'text-anchor': 'bottom',
+        'text-offset': ['case', ['==', ['get', 'isNext'], true], ['literal', [0, -1.9]], ['literal', [0, -1.4]]],
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: {
+        'text-emissive-strength': 1,
+        'text-color': '#ffffff',
+        'text-halo-color': ['case', ['==', ['get', 'isNext'], true], '#1b66c9', '#161a26'],
+        'text-halo-width': ['case', ['==', ['get', 'isNext'], true], 3.0, 2.4],
+      },
+    });
+
+    let lastChaseActive = false;
+    let lastChaseStopsKey = '';
+
     attachTransitSelection(
       map,
       dataset.stations,
@@ -371,6 +457,33 @@ export async function createToyamaMap(
       },
       setTrafficEnabled(enabled) {
         setTrafficLayerEnabled(map, enabled);
+      },
+      setChaseMode(active) {
+        if (lastChaseActive === active) return;
+        lastChaseActive = active;
+        const chaseVis = active ? 'visible' : 'none';
+        const normalVis = active ? 'none' : 'visible';
+        if (map.getLayer('rail-stations-label')) {
+          map.setLayoutProperty('rail-stations-label', 'visibility', normalVis);
+        }
+        for (const id of ['chase-all-stations-label', 'chase-upcoming-dot', 'chase-upcoming-label']) {
+          if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', chaseVis);
+        }
+      },
+      setChaseStops(stops) {
+        const key = stops.map((s) => `${s.name}:${s.eta}:${s.isNext ? 1 : 0}:${s.lng.toFixed(4)},${s.lat.toFixed(4)}`).join('|');
+        if (key === lastChaseStopsKey) return;
+        lastChaseStopsKey = key;
+        const src = map.getSource<mapboxgl.GeoJSONSource>('chase-upcoming-stops');
+        if (!src) return;
+        src.setData({
+          type: 'FeatureCollection',
+          features: stops.map((s) => ({
+            type: 'Feature' as const,
+            properties: { name: s.name, eta: s.eta, isNext: s.isNext },
+            geometry: { type: 'Point' as const, coordinates: [s.lng, s.lat] },
+          })),
+        });
       },
       setWaitingSignals(signalIds) {
         const sorted = [...signalIds].sort();

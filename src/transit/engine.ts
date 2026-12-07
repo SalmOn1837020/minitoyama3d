@@ -68,6 +68,8 @@ export interface ToyamaDataset {
 export interface UpcomingStop {
   name: string;
   arrSec: number;
+  lng: number;
+  lat: number;
 }
 
 export interface StationDeparture {
@@ -299,10 +301,15 @@ function interpolateTrip(
   if (effectiveSec < stops[0][0] || effectiveSec > stops[stops.length - 1][1]) return null;
 
   const collectUpcoming = (fromIdx: number): UpcomingStop[] =>
-    stops.slice(fromIdx, fromIdx + 4).map((s) => ({
-      name: stopNames[s[3]] ?? '',
-      arrSec: s[0] + delaySec,
-    }));
+    stops.slice(fromIdx, fromIdx + 4).map((s) => {
+      const pt = pointAlongShape(coords, cum, s[2]);
+      return {
+        name: stopNames[s[3]] ?? '',
+        arrSec: s[0] + delaySec,
+        lng: pt.lng,
+        lat: pt.lat,
+      };
+    });
 
   for (let i = 0; i < stops.length; i++) {
     const [arr, dep, along, nameIdx] = stops[i];
@@ -600,10 +607,15 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
         nextStop = dataset.stopNames[trip.stops[nextIdx][3]] ?? '';
       }
     }
-    const upcomingStops: UpcomingStop[] = trip.stops.slice(nextIdx, nextIdx + 4).map((s, offset) => ({
-      name: dataset.stopNames[s[3]] ?? '',
-      arrSec: stopTimeByIdx.get(nextIdx + offset) ?? s[0] + delaySec,
-    }));
+    const upcomingStops: UpcomingStop[] = trip.stops.slice(nextIdx, nextIdx + 4).map((s, offset) => {
+      const pt = pointAlongShape(shape.coords, cum, s[2]);
+      return {
+        name: dataset.stopNames[s[3]] ?? '',
+        arrSec: stopTimeByIdx.get(nextIdx + offset) ?? s[0] + delaySec,
+        lng: pt.lng,
+        lat: pt.lat,
+      };
+    });
 
     results.push({
       id: v.id || tripId,

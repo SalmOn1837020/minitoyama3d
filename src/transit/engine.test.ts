@@ -419,6 +419,11 @@ test('live GTFS-RT derives real-time delay from StopTimeEvent.time and projects 
 
   assert.ok(atFix && after25s, 'Expected projected live vehicle at both timestamps');
   assert.equal(after25s.delaySec, delaySec);
+  assert.ok(after25s.upcomingStops.length > 0);
+  assert.ok(
+    after25s.upcomingStops[0].lat > 36.5 && after25s.upcomingStops[0].lng > 136.9,
+    'Expected upcomingStops to carry geographic coordinates for Window-View beacons',
+  );
 
   const along0 = snapToShape(shape.coords, cum, atFix.lng, atFix.lat).along;
   const along25 = snapToShape(shape.coords, cum, after25s.lng, after25s.lat).along;

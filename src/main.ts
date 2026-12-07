@@ -722,6 +722,7 @@ async function boot(): Promise<void> {
   function updateFollowUi(): void {
     const isChase = followMode === 'chase';
     vehicleLayer.setChaseMode(isChase);
+    mapHandle.setChaseMode(isChase);
     setTripodMode(isChase);
     btnFollow.classList.toggle('is-active', followMode === 'overhead');
     btnFollow.setAttribute('aria-pressed', String(followMode === 'overhead'));
@@ -750,6 +751,18 @@ async function boot(): Promise<void> {
         const delayTxt = activeVehicle.delaySec >= 60 ? ` (+${Math.round(activeVehicle.delaySec / 60)}分)` : '';
         chaseNextEtaEl.textContent = nextEta !== undefined ? `${formatHm(nextEta)}${delayTxt}` : delayTxt.trim();
         btnTripodZoom.textContent = `${followCam.getZoomMultiplier().toFixed(1)}x`;
+        const onRails =
+          activeVehicle.vehicleType === 'tram' ||
+          activeVehicle.vehicleType === 'rail' ||
+          activeVehicle.vehicleType === 'shinkansen';
+        const chaseStops = activeVehicle.upcomingStops.map((st, idx) => {
+          const [lng, lat] = onRails
+            ? mapHandle.railDiagram.station([activeVehicle.line], [st.lng, st.lat])
+            : [st.lng, st.lat];
+          return { name: st.name, eta: formatHm(st.arrSec), lng, lat, isNext: idx === 0 };
+        });
+        mapHandle.setChaseStops(chaseStops);
+        vehicleLayer.setChaseStops(chaseStops);
         const activeSeat = followCam.getActiveSeat();
         for (const btn of seatButtons) {
           const match = btn.dataset.seat === activeSeat;
@@ -767,11 +780,15 @@ async function boot(): Promise<void> {
         btnFollowSwitch.textContent = '車窓へ';
         btnFollowStop.textContent = '解除';
         chaseHudEl.hidden = true;
+        mapHandle.setChaseStops([]);
+        vehicleLayer.setChaseStops([]);
       }
       followBarEl.hidden = false;
     } else {
       chaseHudEl.hidden = true;
       followBarEl.hidden = true;
+      mapHandle.setChaseStops([]);
+      vehicleLayer.setChaseStops([]);
     }
   }
 
