@@ -1,4 +1,4 @@
-const CACHE_NAME = 'minitoyama3d-v2';
+const CACHE_NAME = 'minitoyama3d-v3';
 const PRECACHE_URLS = [
   '/',
   '/index.html',

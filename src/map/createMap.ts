@@ -651,16 +651,21 @@ function waitForInitialMap(map: mapboxgl.Map, onAuthorizationError: () => void):
   });
 }
 
+const FLAT_DEM_BOUNDS: [number, number, number, number] = [136.65, 36.15, 137.95, 37.05];
+
 function setTerrainEnabled(map: mapboxgl.Map, enabled: boolean): void {
   if (enabled && !map.getSource(TERRAIN_SOURCE_ID)) {
     map.addSource(TERRAIN_SOURCE_ID, {
       type: 'raster-dem',
-      url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
-      tileSize: 512,
-      maxzoom: 14,
+      tiles: [`${window.location.origin}/data/dem/{z}/{x}/{y}.png`],
+      encoding: 'terrarium',
+      tileSize: 256,
+      minzoom: 8,
+      maxzoom: 11,
+      bounds: FLAT_DEM_BOUNDS,
     });
   }
-  map.setTerrain(enabled ? { source: TERRAIN_SOURCE_ID, exaggeration: 1 } : null);
+  map.setTerrain(enabled ? { source: TERRAIN_SOURCE_ID, exaggeration: 1.35 } : null);
 }
 
 const TRAFFIC_SOURCE_ID = 'mapbox-traffic';
