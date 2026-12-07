@@ -1,14 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_TRIPOD_FOV,
   FollowCamera,
   getCabEyeDefaults,
-  MIN_CAB_EYE_METERS,
+  MAX_TRIPOD_FOV,
+  MAX_TRIPOD_PITCH,
+  MIN_TRIPOD_FOV,
+  MIN_TRIPOD_PITCH,
   WINDOW_SEAT_OFFSETS,
   wrapAngleDeg,
 } from './followCamera.ts';
 
-test('FollowCamera places eye directly at vehicle coordinates above terrain in 1st-person mode', () => {
+test('FollowCamera anchors tripod directly at vehicle coordinates above terrain', () => {
   const cam = new FollowCamera();
   cam.configureCab('tram');
 
@@ -26,32 +30,50 @@ test('FollowCamera places eye directly at vehicle coordinates above terrain in 1
   assert.equal(u.altitudeMeters, 12 + getCabEyeDefaults('tram').eyeHeightMeters);
   assert.equal(u.pitch, 83);
   assert.equal(u.bearing, 90);
+  assert.equal(u.fov, DEFAULT_TRIPOD_FOV);
 });
 
-test('FollowCamera climbs with flights and preserves user eye-height, pitch, and window seat offset', () => {
+test('Tripod panTiltByPixels rotates head in place, clamps pitch, and tracks vehicle turns', () => {
   const cam = new FollowCamera();
   cam.configureCab('tram');
-  cam.syncFromCamera({ lng: 137.2133, lat: 36.7016, altitudeMeters: 15, pitch: 83, bearing: 0, vehicleBearing: 0 });
+  cam.syncFromCamera({ lng: 137.2133, lat: 36.7016, altitudeMeters: 15.5, pitch: 83, bearing: 0, fov: DEFAULT_TRIPOD_FOV });
 
-  // User zooms out to 45m above ground (10m ground -> 55m absolute) and turns to right window (+75 deg)
-  cam.syncFromCamera({
-    lng: 137.2133,
-    lat: 36.7016,
-    altitudeMeters: 55,
-    pitch: 74,
-    bearing: 75,
+  // Dragging left (dx < 0) looks right (+bearing); dragging up (dy < 0) tilts down toward tracks
+  cam.panTiltByPixels(-200, -100);
+  assert.ok(cam.getBearingOffsetDeg() > 30 && cam.getBearingOffsetDeg() < 60);
+
+  // Extreme tilt down clamps at MIN_TRIPOD_PITCH; extreme tilt up clamps at MAX_TRIPOD_PITCH
+  cam.panTiltByPixels(0, -2000);
+  let u = cam.step({
+    mode: 'chase',
+    vehicleLng: 137.2133,
+    vehicleLat: 36.7016,
     vehicleBearing: 0,
-    capturePitch: true,
-    captureEyeHeightFromGround: 10,
+    vehicleAltitudeMeters: 0,
+    groundElevationMeters: 10,
+    dtSec: 2,
   });
-  assert.equal(cam.getTargetEyeHeightMeters(), 45);
-  assert.equal(cam.getActiveSeat(), 'right');
+  assert.equal(u.kind, 'first-person');
+  assert.ok(u.pitch >= MIN_TRIPOD_PITCH && u.pitch < MIN_TRIPOD_PITCH + 1);
 
-  // Vehicle turns to heading 120 -> camera smoothly turns to 195 while keeping 45m height above ground
-  let latestAlt = 55;
-  let latestBearing = 75;
-  for (let i = 0; i < 60; i++) {
-    const u = cam.step({
+  cam.panTiltByPixels(0, 2000);
+  u = cam.step({
+    mode: 'chase',
+    vehicleLng: 137.2133,
+    vehicleLat: 36.7016,
+    vehicleBearing: 0,
+    vehicleAltitudeMeters: 0,
+    groundElevationMeters: 10,
+    dtSec: 2,
+  });
+  assert.equal(u.kind, 'first-person');
+  assert.ok(u.pitch <= MAX_TRIPOD_PITCH && u.pitch > MAX_TRIPOD_PITCH - 1);
+
+  // Seat preset tracks vehicle heading smoothly
+  cam.setBearingOffset(WINDOW_SEAT_OFFSETS.right);
+  assert.equal(cam.getActiveSeat(), 'right');
+  for (let i = 0; i < 40; i++) {
+    u = cam.step({
       mode: 'chase',
       vehicleLng: 137.2133,
       vehicleLat: 36.7016,
@@ -60,29 +82,28 @@ test('FollowCamera climbs with flights and preserves user eye-height, pitch, and
       groundElevationMeters: 10,
       dtSec: 0.05,
     });
-    assert.equal(u.kind, 'first-person');
-    latestAlt = u.altitudeMeters;
-    latestBearing = u.bearing;
   }
-  assert.ok(Math.abs(latestAlt - 55) < 0.5, `Expected altitude ~55m, got ${latestAlt}`);
-  assert.ok(Math.abs(wrapAngleDeg(latestBearing - 195)) < 1.5, `Expected bearing ~195, got ${latestBearing}`);
+  assert.equal(u.kind, 'first-person');
+  assert.ok(Math.abs(wrapAngleDeg(u.bearing - 195)) < 1.5);
+});
 
-  // Seat preset switching and minimum eye-height floor
-  cam.setBearingOffset(WINDOW_SEAT_OFFSETS.left);
-  assert.equal(cam.getActiveSeat(), 'left');
-  cam.syncFromCamera({
-    lng: 137.2133,
-    lat: 36.7016,
-    altitudeMeters: 1,
-    bearing: 0,
-    captureEyeHeightFromGround: 10,
-  });
-  assert.equal(cam.getTargetEyeHeightMeters(), MIN_CAB_EYE_METERS);
+test('Tripod optical zoom clamps FOV between telephoto and wide-angle and flights climb with altitude', () => {
+  const cam = new FollowCamera();
+  cam.configureCab('flight');
 
-  // Flight climbs into the sky
-  const flightCam = new FollowCamera();
-  flightCam.configureCab('flight');
-  const fu = flightCam.step({
+  cam.zoomFovByFactor(0.1);
+  assert.equal(cam.getTargetFov(), MIN_TRIPOD_FOV);
+  assert.ok(cam.getZoomMultiplier() > 3.5);
+
+  cam.zoomFovByFactor(10);
+  assert.equal(cam.getTargetFov(), MAX_TRIPOD_FOV);
+
+  cam.toggleTelephoto();
+  assert.equal(cam.getTargetFov(), 23);
+  cam.toggleTelephoto();
+  assert.equal(cam.getTargetFov(), DEFAULT_TRIPOD_FOV);
+
+  const fu = cam.step({
     mode: 'chase',
     vehicleLng: 137.18,
     vehicleLat: 36.65,

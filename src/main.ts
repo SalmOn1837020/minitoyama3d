@@ -7,6 +7,7 @@ import {
   type ViewPresetKey,
 } from './map/createMap';
 import {
+  DEFAULT_MAP_FOV,
   FollowCamera,
   WINDOW_SEAT_OFFSETS,
   type FollowMode,
@@ -143,6 +144,7 @@ async function boot(): Promise<void> {
   const chaseNextLabelEl = getEl<HTMLSpanElement>('chase-next-label');
   const chaseNextStopEl = getEl<HTMLSpanElement>('chase-next-stop');
   const chaseNextEtaEl = getEl<HTMLSpanElement>('chase-next-eta');
+  const btnTripodZoom = getEl<HTMLButtonElement>('btn-tripod-zoom');
   const btnFollowSwitch = getEl<HTMLButtonElement>('btn-follow-switch');
   const btnFollowStop = getEl<HTMLButtonElement>('btn-follow-stop');
   const seatButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-seat]')];
@@ -350,10 +352,9 @@ async function boot(): Promise<void> {
   let enteringFollow = false;
   let applyingFollowCam = false;
   let userZooming = false;
-  let userRotating = false;
-  let userPitching = false;
-  let middleOrbiting = false;
   let lastWheelMs = 0;
+  let tripodControlsActive = false;
+  let appliedFov = DEFAULT_MAP_FOV;
 
   function openPanelForContext(): void {
     if (isMobile()) {
@@ -446,65 +447,154 @@ async function boot(): Promise<void> {
     return;
   }
 
-  function syncFollowCamFromMap(opts: {
-    captureBearing?: boolean;
-    capturePitch?: boolean;
-    captureEyeHeight?: boolean;
-  }): void {
-    if (followMode === 'none') return;
-    const s = selectedId ? vehicleLayer.getSmoothedState(selectedId) : null;
-    if (followMode === 'chase') {
-      const free = mapHandle.map.getFreeCameraOptions();
-      const pos = free.position;
-      const ll = pos ? pos.toLngLat() : mapHandle.map.getCenter();
-      const alt = pos ? pos.toAltitude() : undefined;
-      const ground = s ? (mapHandle.map.queryTerrainElevation([s.lng, s.lat], { exaggerated: true }) ?? 0) : 0;
-      followCam.syncFromCamera({
-        lng: ll.lng,
-        lat: ll.lat,
-        altitudeMeters: alt,
-        pitch: mapHandle.map.getPitch(),
-        bearing: mapHandle.map.getBearing(),
-        vehicleBearing: opts.captureBearing && s ? s.bearing : undefined,
-        capturePitch: opts.capturePitch,
-        captureEyeHeightFromGround: opts.captureEyeHeight ? ground : undefined,
-      });
+  function setTripodMode(enabled: boolean): void {
+    if (tripodControlsActive === enabled) return;
+    tripodControlsActive = enabled;
+    const m = mapHandle.map;
+    if (enabled) {
+      m.stop();
+      m.dragPan.disable();
+      m.dragRotate.disable();
+      m.scrollZoom.disable();
+      m.touchZoomRotate.disable();
+      m.touchPitch.disable();
+      m.doubleClickZoom.disable();
+      m.getCanvas().style.cursor = 'grab';
     } else {
-      const c = mapHandle.map.getCenter();
-      followCam.syncFromCamera({
-        lng: c.lng,
-        lat: c.lat,
-        bearing: mapHandle.map.getBearing(),
-      });
+      m.dragPan.enable();
+      m.dragRotate.enable();
+      m.scrollZoom.enable();
+      m.touchZoomRotate.enable();
+      m.touchPitch.enable();
+      m.doubleClickZoom.enable();
+      m.getCanvas().style.cursor = '';
+      if (Math.abs(appliedFov - DEFAULT_MAP_FOV) > 0.05) {
+        m.setVerticalFieldOfView(DEFAULT_MAP_FOV);
+        appliedFov = DEFAULT_MAP_FOV;
+      }
     }
-    updateFollowUi();
   }
 
-  // Pause camera steering during native wheel, pinch, button zoom, tilt, and orbit gestures
-  mapHandle.map.getCanvasContainer().addEventListener(
+  function syncOverheadCamFromMap(): void {
+    if (followMode !== 'overhead') return;
+    const c = mapHandle.map.getCenter();
+    followCam.syncFromCamera({
+      lng: c.lng,
+      lat: c.lat,
+      bearing: mapHandle.map.getBearing(),
+    });
+  }
+
+  // Tripod-mounted cabin camera gestures: 1-finger/left-drag pans & tilts in place, wheel/pinch/+/- zooms optical lens
+  const mapContainer = mapHandle.map.getCanvasContainer();
+  const activePointers = new Map<number, { x: number; y: number }>();
+  let prevPinchDist = 0;
+
+  function currentPinchDist(): number {
+    if (activePointers.size < 2) return 0;
+    const [a, b] = [...activePointers.values()];
+    return Math.hypot(b.x - a.x, b.y - a.y);
+  }
+
+  mapContainer.addEventListener('pointerdown', (e) => {
+    if (!tripodControlsActive) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    prevPinchDist = currentPinchDist();
+    if (e.pointerType === 'mouse') mapHandle.map.getCanvas().style.cursor = 'grabbing';
+    try {
+      mapContainer.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic pointer capture failures
+    }
+  });
+
+  mapContainer.addEventListener('pointermove', (e) => {
+    if (!tripodControlsActive) return;
+    const prev = activePointers.get(e.pointerId);
+    if (!prev) return;
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size >= 2) {
+      const dist = currentPinchDist();
+      if (prevPinchDist > 12 && dist > 12) {
+        followCam.zoomFovByFactor(prevPinchDist / dist);
+        updateFollowUi();
+      }
+      prevPinchDist = dist;
+    } else if (dx !== 0 || dy !== 0) {
+      followCam.panTiltByPixels(dx, dy);
+      updateFollowUi();
+    }
+  });
+
+  const endTripodPointer = (e: PointerEvent): void => {
+    if (!activePointers.delete(e.pointerId)) return;
+    prevPinchDist = currentPinchDist();
+    if (activePointers.size === 0 && tripodControlsActive) {
+      mapHandle.map.getCanvas().style.cursor = 'grab';
+    }
+  };
+  mapContainer.addEventListener('pointerup', endTripodPointer);
+  mapContainer.addEventListener('pointercancel', endTripodPointer);
+
+  mapContainer.addEventListener(
     'wheel',
-    () => {
-      lastWheelMs = performance.now();
-    },
-    { passive: true },
-  );
-  mapHandle.map.getCanvasContainer().addEventListener(
-    'mousedown',
     (e) => {
-      if (e.button === 1) middleOrbiting = true;
+      if (tripodControlsActive) {
+        e.preventDefault();
+        const delta = e.deltaMode === 1 ? e.deltaY * 24 : e.deltaY;
+        const factor = Math.exp(Math.max(-240, Math.min(240, delta)) * 0.0018);
+        followCam.zoomFovByFactor(factor);
+        updateFollowUi();
+      } else {
+        lastWheelMs = performance.now();
+      }
+    },
+    { passive: false },
+  );
+
+  mapContainer.addEventListener('dblclick', (e) => {
+    if (!tripodControlsActive) return;
+    e.preventDefault();
+    followCam.toggleTelephoto();
+    updateFollowUi();
+  });
+
+  // Route Mapbox NavigationControl +/- and compass buttons to tripod optical zoom & front-reset in Window View
+  mapEl.addEventListener(
+    'click',
+    (e) => {
+      if (!tripodControlsActive) return;
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest('button');
+      if (!btn) return;
+      if (btn.classList.contains('mapboxgl-ctrl-zoom-in')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        followCam.zoomFovByFactor(0.8);
+        updateFollowUi();
+      } else if (btn.classList.contains('mapboxgl-ctrl-zoom-out')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        followCam.zoomFovByFactor(1.25);
+        updateFollowUi();
+      } else if (btn.classList.contains('mapboxgl-ctrl-compass')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const activeVehicle = selectedId ? displayedVehicles.find((v) => v.id === selectedId) : undefined;
+        followCam.resetTripodHead(activeVehicle?.vehicleType ?? 'tram');
+        updateFollowUi();
+      }
     },
     { capture: true },
   );
-  const stopMiddleOrbit = (): void => {
-    if (!middleOrbiting) return;
-    middleOrbiting = false;
-    syncFollowCamFromMap({ captureBearing: true, capturePitch: true });
-  };
-  window.addEventListener('mouseup', stopMiddleOrbit);
-  window.addEventListener('blur', stopMiddleOrbit);
 
+  // Overhead follow gesture coexistence (wheel / pinch / +/- zoom stays native)
   mapHandle.map.on('zoomstart', (e) => {
-    if (applyingFollowCam) return;
+    if (applyingFollowCam || tripodControlsActive) return;
     if (enteringFollow && !e.originalEvent) return;
     enteringFollow = false;
     userZooming = true;
@@ -512,39 +602,21 @@ async function boot(): Promise<void> {
   mapHandle.map.on('zoomend', () => {
     if (!userZooming) return;
     userZooming = false;
-    syncFollowCamFromMap({ captureEyeHeight: true });
-  });
-  mapHandle.map.on('rotatestart', (e) => {
-    if (applyingFollowCam || enteringFollow || !e.originalEvent) return;
-    userRotating = true;
-  });
-  mapHandle.map.on('rotateend', () => {
-    if (!userRotating) return;
-    userRotating = false;
-    syncFollowCamFromMap({ captureBearing: true });
-  });
-  mapHandle.map.on('pitchstart', (e) => {
-    if (applyingFollowCam || enteringFollow || !e.originalEvent) return;
-    userPitching = true;
-  });
-  mapHandle.map.on('pitchend', () => {
-    if (!userPitching) return;
-    userPitching = false;
-    syncFollowCamFromMap({ capturePitch: true });
+    syncOverheadCamFromMap();
   });
   mapHandle.map.on('moveend', () => {
     if (!enteringFollow) return;
     enteringFollow = false;
-    syncFollowCamFromMap({});
+    syncOverheadCamFromMap();
   });
 
-  // Cancel camera follow on deliberate single-finger/left-button pan, never on 2-finger pinch/orbit
+  // Cancel overhead follow on deliberate manual map pan (tripod mode stays bolted to the train)
   mapHandle.map.on('dragstart', (e) => {
-    if (followMode === 'none') return;
+    if (followMode !== 'overhead') return;
     const orig = e.originalEvent;
     if (typeof TouchEvent !== 'undefined' && orig instanceof TouchEvent && orig.touches.length > 1) return;
     if (orig instanceof MouseEvent && orig.button !== 0) return;
-    if (userZooming || userRotating || userPitching || middleOrbiting) return;
+    if (userZooming) return;
     followMode = 'none';
     enteringFollow = false;
     followCam.reset();
@@ -650,6 +722,7 @@ async function boot(): Promise<void> {
   function updateFollowUi(): void {
     const isChase = followMode === 'chase';
     vehicleLayer.setChaseMode(isChase);
+    setTripodMode(isChase);
     btnFollow.classList.toggle('is-active', followMode === 'overhead');
     btnFollow.setAttribute('aria-pressed', String(followMode === 'overhead'));
     btnChase.classList.toggle('is-active', isChase);
@@ -676,6 +749,7 @@ async function boot(): Promise<void> {
         const nextEta = activeVehicle.upcomingStops[0]?.arrSec;
         const delayTxt = activeVehicle.delaySec >= 60 ? ` (+${Math.round(activeVehicle.delaySec / 60)}分)` : '';
         chaseNextEtaEl.textContent = nextEta !== undefined ? `${formatHm(nextEta)}${delayTxt}` : delayTxt.trim();
+        btnTripodZoom.textContent = `${followCam.getZoomMultiplier().toFixed(1)}x`;
         const activeSeat = followCam.getActiveSeat();
         for (const btn of seatButtons) {
           const match = btn.dataset.seat === activeSeat;
@@ -1118,9 +1192,20 @@ async function boot(): Promise<void> {
     const s = vehicleLayer.getSmoothedState(selectedId);
     const activeVehicle = displayedVehicles.find((v) => v.id === selectedId);
     if (followMode === 'chase') {
+      const free = mapHandle.map.getFreeCameraOptions();
+      const pos = free.position;
+      const ll = pos ? pos.toLngLat() : mapHandle.map.getCenter();
       followCam.configureCab(activeVehicle?.vehicleType ?? 'tram');
-      syncFollowCamFromMap({});
-      showToast('一人称車窓ビューに乗車（左窓・前面・右窓を切替できます）');
+      followCam.syncFromCamera({
+        lng: ll.lng,
+        lat: ll.lat,
+        altitudeMeters: pos ? pos.toAltitude() : undefined,
+        pitch: mapHandle.map.getPitch(),
+        bearing: mapHandle.map.getBearing(),
+        fov: appliedFov,
+      });
+      updateFollowUi();
+      showToast('車内三脚カメラに乗車（ドラッグで首振り・ホイール/ピンチで光学ズーム）');
     } else {
       if (s) {
         enteringFollow = true;
@@ -1147,6 +1232,13 @@ async function boot(): Promise<void> {
       updateFollowUi();
     });
   }
+
+  btnTripodZoom.addEventListener('click', () => {
+    if (followMode !== 'chase' || !selectedId) return;
+    const activeVehicle = displayedVehicles.find((v) => v.id === selectedId);
+    followCam.resetTripodHead(activeVehicle?.vehicleType ?? 'tram');
+    updateFollowUi();
+  });
 
   btnFollowSwitch.addEventListener('click', () => {
     if (followMode === 'chase') startFollow('overhead');
@@ -1298,15 +1390,10 @@ async function boot(): Promise<void> {
     document.documentElement.dataset.theme = phase === 'night' ? 'night' : 'platform';
     mapHandle.map.triggerRepaint();
 
-    const userControllingCamera =
-      enteringFollow ||
-      userZooming ||
-      userRotating ||
-      userPitching ||
-      middleOrbiting ||
-      nowMs - lastWheelMs < 220;
+    const pauseOverhead =
+      followMode === 'overhead' && (enteringFollow || userZooming || nowMs - lastWheelMs < 220);
 
-    if (followMode !== 'none' && selectedId && !userControllingCamera) {
+    if (followMode !== 'none' && selectedId && !pauseOverhead) {
       const s = vehicleLayer.getSmoothedState(selectedId);
       if (s) {
         const activeVehicle = displayedVehicles.find((v) => v.id === selectedId);
@@ -1326,6 +1413,10 @@ async function boot(): Promise<void> {
         applyingFollowCam = true;
         try {
           if (nextCam.kind === 'first-person') {
+            if (Math.abs(nextCam.fov - appliedFov) > 0.05) {
+              mapHandle.map.setVerticalFieldOfView(nextCam.fov);
+              appliedFov = nextCam.fov;
+            }
             const free = mapHandle.map.getFreeCameraOptions();
             free.position = mapboxgl.MercatorCoordinate.fromLngLat(nextCam.position, nextCam.altitudeMeters);
             free.setPitchBearing(nextCam.pitch, nextCam.bearing);

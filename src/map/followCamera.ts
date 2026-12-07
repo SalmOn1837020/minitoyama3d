@@ -9,8 +9,12 @@ export const WINDOW_SEAT_OFFSETS: Record<WindowSeat, number> = {
   right: 75,
 };
 
-export const MIN_CAB_EYE_METERS = 4.0;
-export const MAX_CAB_EYE_METERS = 350.0;
+export const DEFAULT_MAP_FOV = 36.87;
+export const DEFAULT_TRIPOD_FOV = 46;
+export const MIN_TRIPOD_FOV = 12;
+export const MAX_TRIPOD_FOV = 58;
+export const MIN_TRIPOD_PITCH = 25;
+export const MAX_TRIPOD_PITCH = 85;
 
 export function wrapAngleDeg(deg: number): number {
   let a = ((deg + 180) % 360 + 360) % 360 - 180;
@@ -23,7 +27,7 @@ export function lerpAngleDeg(from: number, to: number, t: number): number {
   return ((from + diff * t) % 360 + 360) % 360;
 }
 
-/** Default 1st-person cab eye height (meters above ground) and pitch by vehicle type. */
+/** Default tripod eye height (meters above ground) and pitch by vehicle type. */
 export function getCabEyeDefaults(vehicleType: VehicleType): { eyeHeightMeters: number; pitch: number } {
   if (vehicleType === 'flight') return { eyeHeightMeters: 28, pitch: 78 };
   if (vehicleType === 'shinkansen') return { eyeHeightMeters: 7.5, pitch: 83 };
@@ -42,14 +46,15 @@ export interface FirstPersonCameraUpdate {
   altitudeMeters: number;
   pitch: number;
   bearing: number;
+  fov: number;
 }
 
 export type FollowCameraUpdate = OverheadCameraUpdate | FirstPersonCameraUpdate;
 
 /**
- * Stateful camera controller for Overhead Follow (diorama) and true 1st-person Window View.
- * In Window View, places the camera EYE directly at the vehicle's coordinates using Mapbox
- * FreeCameraOptions so surrounding buildings behind the vehicle or on curves never occlude the view.
+ * Stateful camera controller for Overhead Follow (diorama) and Tripod-Mounted Window View.
+ * In Window View, the tripod legs stay fixed to the moving vehicle via FreeCameraOptions while
+ * user drag pans/tilts the tripod head in place and wheel/pinch adjusts optical lens FOV.
  */
 export class FollowCamera {
   private camLng = 0;
@@ -57,55 +62,81 @@ export class FollowCamera {
   private camAlt = 0;
   private camPitch = 83;
   private camBearing = 0;
+  private camFov = DEFAULT_TRIPOD_FOV;
   private initialized = false;
   private bearingOffsetDeg = 0;
   private targetEyeHeightMeters = 5.5;
   private targetPitch = 83;
+  private targetFov = DEFAULT_TRIPOD_FOV;
 
   reset(): void {
     this.initialized = false;
     this.bearingOffsetDeg = 0;
+    this.targetFov = DEFAULT_TRIPOD_FOV;
+    this.camFov = DEFAULT_TRIPOD_FOV;
   }
 
-  /** Configure default eye height & pitch when boarding a vehicle in 1st-person Window View. */
+  /** Set up tripod defaults when boarding a vehicle in Window View. */
   configureCab(vehicleType: VehicleType): void {
     const def = getCabEyeDefaults(vehicleType);
     this.targetEyeHeightMeters = def.eyeHeightMeters;
     this.targetPitch = def.pitch;
     this.bearingOffsetDeg = 0;
+    this.targetFov = DEFAULT_TRIPOD_FOV;
   }
 
-  /** Seed smoothed eye coordinates from the current live camera for a seamless dive into the cab or resume after gestures. */
+  /** Seed smoothed eye coordinates from the current live camera for a seamless dive into the cabin. */
   syncFromCamera(params: {
     lng: number;
     lat: number;
     altitudeMeters?: number;
     pitch?: number;
     bearing: number;
-    vehicleBearing?: number;
-    capturePitch?: boolean;
-    captureEyeHeightFromGround?: number;
+    fov?: number;
   }): void {
     this.camLng = params.lng;
     this.camLat = params.lat;
     if (params.altitudeMeters !== undefined && Number.isFinite(params.altitudeMeters)) {
       this.camAlt = params.altitudeMeters;
-      if (params.captureEyeHeightFromGround !== undefined) {
-        const rel = params.altitudeMeters - Math.max(0, params.captureEyeHeightFromGround);
-        this.targetEyeHeightMeters = Math.max(MIN_CAB_EYE_METERS, Math.min(MAX_CAB_EYE_METERS, rel));
-      }
     }
     if (params.pitch !== undefined && Number.isFinite(params.pitch)) {
       this.camPitch = params.pitch;
-      if (params.capturePitch) {
-        this.targetPitch = Math.max(0, Math.min(85, params.pitch));
-      }
+    }
+    if (params.fov !== undefined && Number.isFinite(params.fov)) {
+      this.camFov = params.fov;
     }
     this.camBearing = ((params.bearing % 360) + 360) % 360;
     this.initialized = true;
-    if (params.vehicleBearing !== undefined) {
-      this.bearingOffsetDeg = wrapAngleDeg(params.bearing - params.vehicleBearing);
-    }
+  }
+
+  /** Pan and tilt the tripod head in place (Street-View drag semantics, scaled by current FOV). */
+  panTiltByPixels(dx: number, dy: number): void {
+    const scale = this.targetFov / DEFAULT_TRIPOD_FOV;
+    const degPerPx = 0.22 * scale;
+    this.bearingOffsetDeg = wrapAngleDeg(this.bearingOffsetDeg - dx * degPerPx);
+    this.targetPitch = Math.max(
+      MIN_TRIPOD_PITCH,
+      Math.min(MAX_TRIPOD_PITCH, this.targetPitch + dy * degPerPx * 0.75),
+    );
+  }
+
+  /** Adjust optical lens zoom by multiplying target vertical FOV (factor < 1 zooms in, > 1 zooms out). */
+  zoomFovByFactor(factor: number): void {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    this.targetFov = Math.max(MIN_TRIPOD_FOV, Math.min(MAX_TRIPOD_FOV, this.targetFov * factor));
+  }
+
+  /** Toggle between default wide window lens and 2x telephoto on double-tap/click. */
+  toggleTelephoto(): void {
+    this.targetFov = this.targetFov < 30 ? DEFAULT_TRIPOD_FOV : 23;
+  }
+
+  /** Reset tripod head straight ahead to default cab pitch & wide lens. */
+  resetTripodHead(vehicleType: VehicleType): void {
+    const def = getCabEyeDefaults(vehicleType);
+    this.bearingOffsetDeg = 0;
+    this.targetPitch = def.pitch;
+    this.targetFov = DEFAULT_TRIPOD_FOV;
   }
 
   setBearingOffset(deg: number): void {
@@ -116,8 +147,12 @@ export class FollowCamera {
     return this.bearingOffsetDeg;
   }
 
-  getTargetEyeHeightMeters(): number {
-    return this.targetEyeHeightMeters;
+  getTargetFov(): number {
+    return this.targetFov;
+  }
+
+  getZoomMultiplier(): number {
+    return DEFAULT_TRIPOD_FOV / this.targetFov;
   }
 
   getActiveSeat(): WindowSeat | null {
@@ -161,25 +196,29 @@ export class FollowCamera {
       this.camAlt = targetAlt;
       this.camPitch = this.targetPitch;
       this.camBearing = targetBearing;
+      this.camFov = this.targetFov;
       this.initialized = true;
     }
 
-    const posAlpha = 1 - Math.exp(-8.0 * dtSec);
+    const posAlpha = 1 - Math.exp(-8.5 * dtSec);
     this.camLng += (vehicleLng - this.camLng) * posAlpha;
     this.camLat += (vehicleLat - this.camLat) * posAlpha;
 
     if (mode === 'chase') {
-      const altAlpha = 1 - Math.exp(-5.0 * dtSec);
-      const rotAlpha = 1 - Math.exp(-4.2 * dtSec);
+      const altAlpha = 1 - Math.exp(-5.5 * dtSec);
+      const headAlpha = 1 - Math.exp(-9.0 * dtSec);
+      const fovAlpha = 1 - Math.exp(-10.0 * dtSec);
       this.camAlt += (targetAlt - this.camAlt) * altAlpha;
-      this.camPitch += (this.targetPitch - this.camPitch) * altAlpha;
-      this.camBearing = lerpAngleDeg(this.camBearing, targetBearing, rotAlpha);
+      this.camPitch += (this.targetPitch - this.camPitch) * headAlpha;
+      this.camBearing = lerpAngleDeg(this.camBearing, targetBearing, headAlpha);
+      this.camFov += (this.targetFov - this.camFov) * fovAlpha;
       return {
         kind: 'first-person',
         position: [this.camLng, this.camLat],
-        altitudeMeters: Math.max(baseGround + MIN_CAB_EYE_METERS, this.camAlt),
-        pitch: Math.max(0, Math.min(85, this.camPitch)),
+        altitudeMeters: Math.max(baseGround + 3.5, this.camAlt),
+        pitch: Math.max(MIN_TRIPOD_PITCH, Math.min(MAX_TRIPOD_PITCH, this.camPitch)),
         bearing: this.camBearing,
+        fov: Math.max(MIN_TRIPOD_FOV, Math.min(MAX_TRIPOD_FOV, this.camFov)),
       };
     }
 

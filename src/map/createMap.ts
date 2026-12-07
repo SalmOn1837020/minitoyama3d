@@ -603,7 +603,7 @@ function attachMiddleDragOrbit(map: mapboxgl.Map): void {
   let startPitch = 0;
 
   const onMouseDown = (e: MouseEvent): void => {
-    if (e.button !== 1) return;
+    if (e.button !== 1 || !map.dragRotate.isEnabled()) return;
     e.preventDefault();
     e.stopPropagation();
     map.stop();
