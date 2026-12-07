@@ -184,7 +184,9 @@ async function boot(): Promise<void> {
   const mobileMq = window.matchMedia('(max-width: 60rem)');
   const isMobile = (): boolean => mobileMq.matches;
 
+  const stageEl = followBarEl.closest<HTMLElement>('.stage');
   let panelOpen = true;
+  let panelOpenBeforeChase: boolean | null = null;
   let sheetState: SheetState = 'peek';
   let settingsOpen = false;
   let hasMapError = false;
@@ -721,6 +723,14 @@ async function boot(): Promise<void> {
 
   function updateFollowUi(): void {
     const isChase = followMode === 'chase';
+    const activeVehicle = selectedId ? displayedVehicles.find((v) => v.id === selectedId) : null;
+    const chaseActive = isChase && Boolean(activeVehicle);
+    stageEl?.classList.toggle('is-chase-mode', chaseActive);
+    if (!chaseActive && panelOpenBeforeChase !== null) {
+      panelOpen = panelOpenBeforeChase;
+      panelOpenBeforeChase = null;
+      updatePanelUi();
+    }
     vehicleLayer.setChaseMode(isChase);
     mapHandle.setChaseMode(isChase);
     setTripodMode(isChase);
@@ -729,7 +739,6 @@ async function boot(): Promise<void> {
     btnChase.classList.toggle('is-active', isChase);
     btnChase.setAttribute('aria-pressed', String(isChase));
 
-    const activeVehicle = selectedId ? displayedVehicles.find((v) => v.id === selectedId) : null;
     if (followMode !== 'none' && activeVehicle) {
       const lineName = lineByCode.get(activeVehicle.line)?.name ?? activeVehicle.line;
       followSwatchEl.dataset.line = activeVehicle.line;
@@ -1133,6 +1142,7 @@ async function boot(): Promise<void> {
   });
 
   btnTogglePanel.addEventListener('click', () => {
+    panelOpenBeforeChase = null;
     panelOpen = !panelOpen;
     updatePanelUi();
   });
@@ -1221,6 +1231,11 @@ async function boot(): Promise<void> {
         bearing: mapHandle.map.getBearing(),
         fov: appliedFov,
       });
+      if (!isMobile() && panelOpen) {
+        panelOpenBeforeChase = true;
+        panelOpen = false;
+        updatePanelUi();
+      }
       updateFollowUi();
       showToast('車内三脚カメラに乗車（ドラッグで首振り・ホイール/ピンチで光学ズーム）');
     } else {

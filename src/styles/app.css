@@ -443,6 +443,13 @@ body {
   z-index: var(--z-dropdown);
 }
 
+/* In Window View, mount the HUD overhead like an in-train LCD so the windshield & Mapbox logo stay unobstructed */
+.stage.is-chase-mode .follow-bar {
+  top: var(--space-md);
+  bottom: auto;
+  max-width: calc(100% - 120px);
+}
+
 .follow-main {
   display: flex;
   align-items: center;
@@ -1392,13 +1399,40 @@ body {
     justify-content: space-between;
   }
 
-  .follow-bar {
+  .follow-bar,
+  .stage.is-chase-mode .follow-bar {
+    top: var(--space-xs);
     left: var(--space-xs);
     right: var(--space-xs);
-    bottom: 144px;
+    bottom: auto;
     transform: none;
     min-width: 0;
     max-width: none;
+  }
+
+  .stage:has(.ops-panel:not([data-sheet="peek"])) .follow-bar {
+    top: 44px;
+  }
+
+  .stage.is-chase-mode .ops-panel[data-sheet="peek"] {
+    max-height: 48px;
+  }
+
+  .stage.is-chase-mode .ops-panel[data-sheet="peek"] .sheet-quick {
+    display: none;
+  }
+
+  .stage.is-chase-mode:has(.ops-panel[data-sheet="peek"]) .mapboxgl-ctrl-bottom-left,
+  .stage.is-chase-mode:has(.ops-panel[data-sheet="peek"]) .mapboxgl-ctrl-bottom-right {
+    bottom: 50px;
+  }
+
+  .stage.is-chase-mode:has(.ops-panel[data-sheet="peek"]) .mapboxgl-ctrl-top-right {
+    bottom: 88px;
+  }
+
+  .stage.is-chase-mode .toast {
+    bottom: 88px;
   }
 
   .chase-hud {
