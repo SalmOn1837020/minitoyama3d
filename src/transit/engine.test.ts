@@ -7,10 +7,16 @@ import {
   computeActiveVehicles,
   computeStationDepartures,
   findNearestSignal,
+  findOsmZone,
   isServiceActive,
+  OSM_FLAG_BRIDGE,
+  OSM_FLAG_DEDICATED,
+  OSM_FLAG_EMBEDDED,
+  OSM_FLAG_RAIL,
   pointAlongShape,
   resolveTripRealtime,
   snapToShape,
+  type OsmZoneSegment,
   type ToyamaDataset,
 } from './engine.ts';
 import { LiveTracker } from './liveTracker.ts';
@@ -532,4 +538,37 @@ test('dataset includes tram and bus traffic signals and detects live signal-wait
     liveTracker: tracker,
   }).find((v) => v.tripId === matchedTrip!.id);
   assert.equal(atStop?.waitingSignalId, undefined, 'STOPPED_AT transit stop must not be misclassified as signal wait');
+});
+
+test('dataset includes Toyama OSM crossings and infrastructure zones with vehicle-type isolation and bridge elevation', () => {
+  assert.ok((dataset.crossings?.length ?? 0) >= 30, `Expected >= 30 OSM level crossings, got ${dataset.crossings?.length ?? 0}`);
+  assert.ok((dataset.osmZones?.length ?? 0) >= 1000, `Expected >= 1000 OSM zone segments, got ${dataset.osmZones?.length ?? 0}`);
+
+  // Rail viaduct at 8.5m vs road underneath at 40 km/h (11.1 m/s) ground level: vehicles must only match their own mode
+  const zones: OsmZoneSegment[] = [
+    [137.210, 36.700, 137.212, 36.700, 30.6, 8.5, OSM_FLAG_RAIL | OSM_FLAG_BRIDGE],
+    [137.210, 36.70002, 137.212, 36.70002, 11.1, 0, 0],
+    [137.210, 36.70003, 137.212, 36.70003, 0, 0, OSM_FLAG_EMBEDDED],
+    [137.230, 36.750, 137.232, 36.750, 16.7, 6, OSM_FLAG_DEDICATED | OSM_FLAG_BRIDGE],
+  ];
+
+  const railHit = findOsmZone(zones, 137.211, 36.700, 'rail');
+  assert.equal(railHit?.elevOffsetM, 8.5);
+  assert.equal(railHit?.maxSpeedMps, 30.6);
+
+  const busHit = findOsmZone(zones, 137.211, 36.700, 'bus');
+  assert.equal(busHit?.elevOffsetM, 0, 'Bus passing under rail viaduct must not inherit rail bridge height');
+  assert.equal(busHit?.maxSpeedMps, 11.1);
+
+  const streetTramHit = findOsmZone(zones, 137.211, 36.70003, 'tram');
+  assert.equal(streetTramHit?.maxSpeedMps, 11.1, 'Street-running tram should inherit road maxspeed when untagged');
+
+  const dedicatedTramBridge = findOsmZone(zones, 137.231, 36.750, 'tram');
+  assert.equal(dedicatedTramBridge?.elevOffsetM, 6);
+  assert.equal((dedicatedTramBridge?.flags ?? 0) & OSM_FLAG_DEDICATED, OSM_FLAG_DEDICATED);
+
+  // vehicleModelAltitude lifts rail/tram/bus onto OSM bridges while keeping ground-level defaults intact
+  assert.equal(vehicleModelAltitude({ vehicleType: 'rail', altitudeMeters: 6 }, 0), 6.6);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'tram', altitudeMeters: 6 }, 2), 8.6);
+  assert.equal(vehicleModelAltitude({ vehicleType: 'shinkansen', altitudeMeters: 8.5 }, 0), 8.5);
 });

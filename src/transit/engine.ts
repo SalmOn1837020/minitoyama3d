@@ -53,6 +53,15 @@ export interface TransitTrip {
   stops: StopEntry[];
 }
 
+export const OSM_FLAG_DEDICATED = 1;
+export const OSM_FLAG_EMBEDDED = 2;
+export const OSM_FLAG_BRIDGE = 4;
+export const OSM_FLAG_TUNNEL = 8;
+export const OSM_FLAG_RAIL = 16;
+
+/** [lng1, lat1, lng2, lat2, maxSpeedMps, elevOffsetM, flags] */
+export type OsmZoneSegment = [number, number, number, number, number, number, number];
+
 export interface ToyamaDataset {
   meta: { builtAt: string };
   lines: TransitLine[];
@@ -61,6 +70,8 @@ export interface ToyamaDataset {
   lineTracks: Record<string, [number, number][][]>;
   stations: TransitStation[];
   signals?: TrafficSignal[];
+  crossings?: TrafficSignal[];
+  osmZones?: OsmZoneSegment[];
   shapes: Record<string, TransitShape>;
   trips: TransitTrip[];
 }
@@ -104,6 +115,7 @@ export interface ActiveVehicle {
   stopped: boolean;
   waitingSignalId?: string;
   waitingSignalName?: string;
+  waitingKind?: 'signal' | 'crossing';
   gpsAgeSec?: number;
   gpsStale?: boolean;
 }
@@ -161,6 +173,107 @@ export function findNearestSignal(
     }
   }
   return best ? { signal: best, distanceMeters: bestDist } : null;
+}
+
+const osmZoneGridCache = new WeakMap<OsmZoneSegment[], Map<string, OsmZoneSegment[]>>();
+
+function getOsmZoneGrid(zones: OsmZoneSegment[]): Map<string, OsmZoneSegment[]> {
+  let grid = osmZoneGridCache.get(zones);
+  if (!grid) {
+    grid = new Map();
+    for (const seg of zones) {
+      const minCx = Math.floor(Math.min(seg[0], seg[2]) / SIGNAL_CELL_DEG);
+      const maxCx = Math.floor(Math.max(seg[0], seg[2]) / SIGNAL_CELL_DEG);
+      const minCy = Math.floor(Math.min(seg[1], seg[3]) / SIGNAL_CELL_DEG);
+      const maxCy = Math.floor(Math.max(seg[1], seg[3]) / SIGNAL_CELL_DEG);
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        for (let cy = minCy; cy <= maxCy; cy++) {
+          const k = `${cx},${cy}`;
+          let arr = grid.get(k);
+          if (!arr) {
+            arr = [];
+            grid.set(k, arr);
+          }
+          arr.push(seg);
+        }
+      }
+    }
+    osmZoneGridCache.set(zones, grid);
+  }
+  return grid;
+}
+
+function pointToSegMeters(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+  const dx = (x2 - x1) * METERS_PER_LNG;
+  const dy = (y2 - y1) * METERS_PER_LAT;
+  const lenSq = dx * dx + dy * dy;
+  const rx = (px - x1) * METERS_PER_LNG;
+  const ry = (py - y1) * METERS_PER_LAT;
+  const t = lenSq > 0 ? Math.max(0, Math.min(1, (rx * dx + ry * dy) / lenSq)) : 0;
+  return Math.hypot(rx - t * dx, ry - t * dy);
+}
+
+/** Find matching OSM infrastructure attributes (maxspeed, bridge/viaduct height, dedicated vs street track) in O(1) average time. */
+export function findOsmZone(
+  zones: OsmZoneSegment[] | undefined,
+  lng: number,
+  lat: number,
+  vehicleType: VehicleType,
+  maxMeters = 24,
+): { maxSpeedMps: number; elevOffsetM: number; flags: number } | null {
+  if (!zones || zones.length === 0 || vehicleType === 'flight') return null;
+  const grid = getOsmZoneGrid(zones);
+  const cx = Math.floor(lng / SIGNAL_CELL_DEG);
+  const cy = Math.floor(lat / SIGNAL_CELL_DEG);
+
+  let best: OsmZoneSegment | null = null;
+  let bestDist = maxMeters;
+  let bestRoadSpeed = 0;
+  let bestRoadDist = 18;
+
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const arr = grid.get(`${cx + dx},${cy + dy}`);
+      if (!arr) continue;
+      for (const seg of arr) {
+        const flags = seg[6];
+        const isRail = (flags & OSM_FLAG_RAIL) !== 0;
+        const isTram = (flags & (OSM_FLAG_DEDICATED | OSM_FLAG_EMBEDDED)) !== 0;
+        const isRoad = !isRail && !isTram;
+
+        if (vehicleType === 'tram' && isRoad && seg[4] > 0) {
+          const d = pointToSegMeters(lng, lat, seg[0], seg[1], seg[2], seg[3]);
+          if (d <= bestRoadDist) {
+            bestRoadDist = d;
+            bestRoadSpeed = seg[4];
+          }
+          continue;
+        }
+
+        const compatible =
+          vehicleType === 'rail' || vehicleType === 'shinkansen'
+            ? isRail
+            : vehicleType === 'tram'
+              ? isTram
+              : isRoad;
+        if (!compatible) continue;
+
+        const d = pointToSegMeters(lng, lat, seg[0], seg[1], seg[2], seg[3]);
+        if (d <= bestDist) {
+          bestDist = d;
+          best = seg;
+        }
+      }
+    }
+  }
+  if (!best) return null;
+  const maxSpeedMps =
+    best[4] > 0
+      ? best[4]
+      : vehicleType === 'tram' && (best[6] & OSM_FLAG_EMBEDDED) !== 0
+        ? bestRoadSpeed
+        : 0;
+  return { maxSpeedMps, elevOffsetM: best[5], flags: best[6] };
 }
 
 export function buildShapeIndex(shapes: Record<string, TransitShape>): Map<string, number[]> {
@@ -557,17 +670,26 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
     const useSnapped = snapped.distanceMeters < 180;
     const anchorEpochMs = v.timestamp > 0 ? v.timestamp * 1000 : (rt?.fetchedAt ?? epochMs);
     const gpsSecOfDay = getJstParts(anchorEpochMs).secOfDay;
+    const snapZone = findOsmZone(
+      dataset.osmZones,
+      useSnapped ? snapped.lng : v.lng,
+      useSnapped ? snapped.lat : v.lat,
+      lineMeta.vehicleType,
+    );
 
-    // Locate the first traffic signal ahead of the GPS anchor for road vehicles
+    // Locate the first traffic signal or level crossing ahead of the GPS anchor for road vehicles
     let nextSignalAlong: number | undefined;
     if (
       useSnapped &&
       (lineMeta.vehicleType === 'tram' || lineMeta.vehicleType === 'bus') &&
-      dataset.signals?.length
+      (dataset.signals?.length || dataset.crossings?.length)
     ) {
       for (const offset of [20, 45, 75, 105]) {
         const probe = pointAlongShape(shape.coords, cum, snapped.along + offset);
-        if (findNearestSignal(dataset.signals, probe.lng, probe.lat, 24)) {
+        if (
+          findNearestSignal(dataset.signals, probe.lng, probe.lat, 24) ||
+          findNearestSignal(dataset.crossings, probe.lng, probe.lat, 24)
+        ) {
           nextSignalAlong = Math.max(snapped.along, snapped.along + offset - 10);
           break;
         }
@@ -590,6 +712,8 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
             stopTimeByIdx,
             gpsSecOfDay,
             nextSignalAlong,
+            zoneMaxSpeedMps: snapZone?.maxSpeedMps,
+            dedicatedTrack: snapZone ? (snapZone.flags & OSM_FLAG_DEDICATED) !== 0 : undefined,
           })
         : {
             ...projectLiveAlong(
@@ -617,15 +741,17 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
     const projectedPt = useSnapped ? pointAlongShape(shape.coords, cum, projected.along) : null;
     const outLng = projectedPt ? projectedPt.lng : v.lng;
     const outLat = projectedPt ? projectedPt.lat : v.lat;
+    const outZone = findOsmZone(dataset.osmZones, outLng, outLat, lineMeta.vehicleType);
 
-    // Recognize traffic-signal wait: road vehicle stationary away from transit stops near an OSM traffic signal
+    // Recognize traffic-signal or level-crossing wait: road vehicle stationary away from transit stops
     let waitingSignalId: string | undefined;
     let waitingSignalName: string | undefined;
+    let waitingKind: 'signal' | 'crossing' | undefined;
     if (
       (lineMeta.vehicleType === 'tram' || lineMeta.vehicleType === 'bus') &&
       v.status !== 1 &&
       projected.stationary &&
-      dataset.signals?.length
+      (dataset.signals?.length || dataset.crossings?.length)
     ) {
       let minStopDist = Infinity;
       for (const s of trip.stops) {
@@ -633,10 +759,16 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
         if (d < minStopDist) minStopDist = d;
       }
       if (minStopDist > STOP_EXCLUSION_M) {
-        const hit = findNearestSignal(dataset.signals, outLng, outLat, SIGNAL_WAIT_RADIUS_M);
-        if (hit) {
-          waitingSignalId = hit.signal.id;
-          waitingSignalName = hit.signal.name || '交差点信号';
+        const crossingHit = findNearestSignal(dataset.crossings, outLng, outLat, SIGNAL_WAIT_RADIUS_M);
+        const signalHit = findNearestSignal(dataset.signals, outLng, outLat, SIGNAL_WAIT_RADIUS_M);
+        if (crossingHit && (!signalHit || crossingHit.distanceMeters < signalHit.distanceMeters)) {
+          waitingSignalId = crossingHit.signal.id;
+          waitingSignalName = crossingHit.signal.name || '踏切';
+          waitingKind = 'crossing';
+        } else if (signalHit) {
+          waitingSignalId = signalHit.signal.id;
+          waitingSignalName = signalHit.signal.name || '交差点信号';
+          waitingKind = 'signal';
         }
       }
     }
@@ -675,7 +807,7 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
         : typeof v.bearing === 'number' && v.bearing > 0
           ? v.bearing
           : snapped.bearing,
-      altitudeMeters: 0,
+      altitudeMeters: outZone?.elevOffsetM ?? 0,
       pitchDeg: 0,
       source: 'live',
       delaySec,
@@ -686,7 +818,7 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       stopped: projected.stopped || Boolean(waitingSignalId),
       gpsAgeSec: projected.gpsAgeSec,
       gpsStale: projected.stale,
-      ...(waitingSignalId ? { waitingSignalId, waitingSignalName } : {}),
+      ...(waitingSignalId ? { waitingSignalId, waitingSignalName, waitingKind } : {}),
     });
   }
 
@@ -740,10 +872,14 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
     const pos = interpolateTrip(trip, effectiveSec, shape.coords, cum, dataset.stopNames, delaySec);
     if (!pos) continue;
 
+    const schedZone =
+      lineMeta.vehicleType === 'flight'
+        ? null
+        : findOsmZone(dataset.osmZones, pos.lng, pos.lat, lineMeta.vehicleType);
     const attitude =
       lineMeta.vehicleType === 'flight'
         ? computeFlightAttitude(trip, pos.alongMeters, shape.length)
-        : { altitudeMeters: 0, pitchDeg: 0 };
+        : { altitudeMeters: schedZone?.elevOffsetM ?? 0, pitchDeg: 0 };
 
     results.push({
       id: trip.id,

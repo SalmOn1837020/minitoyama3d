@@ -208,16 +208,23 @@ export async function createToyamaMap(
       },
     });
 
-    // OSM traffic signals along tram, Manyosen, and bus corridors
+    // OSM traffic signals & railway level crossings along tram, Manyosen, and bus corridors
     map.addSource('traffic-signals', {
       type: 'geojson',
       data: {
         type: 'FeatureCollection',
-        features: (dataset.signals ?? []).map((sig) => ({
-          type: 'Feature' as const,
-          properties: { id: sig.id, kind: sig.kind, name: sig.name ?? '' },
-          geometry: { type: 'Point' as const, coordinates: [sig.lng, sig.lat] },
-        })),
+        features: [
+          ...(dataset.signals ?? []).map((sig) => ({
+            type: 'Feature' as const,
+            properties: { id: sig.id, kind: sig.kind, name: sig.name ?? '' },
+            geometry: { type: 'Point' as const, coordinates: [sig.lng, sig.lat] },
+          })),
+          ...(dataset.crossings ?? []).map((crs) => ({
+            type: 'Feature' as const,
+            properties: { id: crs.id, kind: 'crossing', name: crs.name ?? '' },
+            geometry: { type: 'Point' as const, coordinates: [crs.lng, crs.lat] },
+          })),
+        ],
       },
     });
 
@@ -287,9 +294,26 @@ export async function createToyamaMap(
       },
     });
 
+    map.addLayer({
+      id: 'level-crossings-dot',
+      type: 'circle',
+      slot: 'top',
+      source: 'traffic-signals',
+      filter: ['==', ['get', 'kind'], 'crossing'],
+      minzoom: 12.5,
+      paint: {
+        'circle-emissive-strength': 1,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 2.4, 16, 4.4],
+        'circle-color': '#f59e0b',
+        'circle-stroke-color': '#1a1e29',
+        'circle-stroke-width': 1.4,
+      },
+    });
+
     const signalLayerIds = [
       'tram-signals-dot',
       'bus-signals-dot',
+      'level-crossings-dot',
       'traffic-signals-waiting-halo',
       'traffic-signals-waiting-dot',
     ];

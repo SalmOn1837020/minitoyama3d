@@ -240,3 +240,47 @@ test('computeNextPollDelayMs schedules right after expected upstream publish cad
   });
   assert.equal(delay2, 3_000);
 });
+
+test('LiveTracker allows higher tram speed on dedicated right-of-way than street-running track', () => {
+  const dedicated = new LiveTracker();
+  const street = new LiveTracker();
+  const t0 = 1_700_000_000_000;
+
+  // Simulate fast Portram/Manyosen movement (15 m/s = 54 km/h) on dedicated vs street-running zone
+  const run = (tracker: LiveTracker, dedicatedTrack: boolean, zoneMaxSpeedMps: number): number => {
+    tracker.update({
+      key: MOCK_TRIP.id,
+      trip: MOCK_TRIP,
+      vehicleType: 'tram',
+      snappedAlong: 50,
+      gpsTimeMs: t0 - 20_000,
+      nowMs: t0,
+      status: 2,
+      liveSpeedMps: 15,
+      seqIdx: 1,
+      zoneMaxSpeedMps,
+      dedicatedTrack,
+    });
+    let along = 50;
+    for (let s = 1; s <= 15; s++) {
+      along = tracker.update({
+        key: MOCK_TRIP.id,
+        trip: MOCK_TRIP,
+        vehicleType: 'tram',
+        snappedAlong: 50,
+        gpsTimeMs: t0,
+        nowMs: t0 + s * 1000,
+        status: 2,
+        liveSpeedMps: 15,
+        seqIdx: 1,
+        zoneMaxSpeedMps,
+        dedicatedTrack,
+      }).along;
+    }
+    return along;
+  };
+
+  const dedicatedAlong = run(dedicated, true, 16.7);
+  const streetAlong = run(street, false, 11.1);
+  assert.ok(dedicatedAlong > streetAlong + 20, `Dedicated tram (${dedicatedAlong}) should advance faster than street tram (${streetAlong})`);
+});

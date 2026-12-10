@@ -186,9 +186,9 @@ export class FollowCamera {
     const targetBearing = ((vehicleBearing + this.bearingOffsetDeg) % 360 + 360) % 360;
     const baseGround = Math.max(0, groundElevationMeters);
     const targetAlt =
-      vehicleAltitudeMeters > 0
+      vehicleAltitudeMeters >= 30
         ? baseGround + Math.max(this.targetEyeHeightMeters, vehicleAltitudeMeters + 12)
-        : baseGround + this.targetEyeHeightMeters;
+        : baseGround + Math.max(0, vehicleAltitudeMeters) + this.targetEyeHeightMeters;
 
     if (!this.initialized) {
       this.camLng = vehicleLng;

@@ -747,8 +747,9 @@ async function boot(): Promise<void> {
         btnFollowSwitch.textContent = '俯瞰へ';
         btnFollowStop.textContent = '降車';
         if (activeVehicle.waitingSignalId) {
-          chaseNextLabelEl.textContent = '信号待ち';
-          chaseNextStopEl.textContent = activeVehicle.waitingSignalName ?? '交差点信号';
+          chaseNextLabelEl.textContent = activeVehicle.waitingKind === 'crossing' ? '踏切待ち' : '信号待ち';
+          chaseNextStopEl.textContent =
+            activeVehicle.waitingSignalName ?? (activeVehicle.waitingKind === 'crossing' ? '踏切' : '交差点信号');
         } else if (activeVehicle.stopped) {
           chaseNextLabelEl.textContent = '停車中';
           chaseNextStopEl.textContent = activeVehicle.currentStop;
@@ -783,7 +784,9 @@ async function boot(): Promise<void> {
         const statusText = activeVehicle.gpsStale
           ? 'GPS遅延'
           : activeVehicle.waitingSignalId
-            ? '信号待ち'
+            ? activeVehicle.waitingKind === 'crossing'
+              ? '踏切待ち'
+              : '信号待ち'
             : activeVehicle.stopped
               ? `${activeVehicle.currentStop} 停車`
               : `次: ${activeVehicle.nextStop}`;
@@ -887,8 +890,9 @@ async function boot(): Promise<void> {
     detailStopsEl.textContent =
       v.stopped && !v.waitingSignalId ? `${v.currentStop} 停車中` : `${v.currentStop} → ${v.nextStop}`;
 
+    const waitLabel = v.waitingKind === 'crossing' ? '踏切待ち' : '信号待ち';
     const signalTag = v.waitingSignalId
-      ? `<span class="signal-badge">信号待ち（${v.waitingSignalName ?? '交差点'}）</span>`
+      ? `<span class="signal-badge">${waitLabel}（${v.waitingSignalName ?? (v.waitingKind === 'crossing' ? '踏切' : '交差点')}）</span>`
       : '';
     if (v.delaySec >= 60) {
       const min = Math.round(v.delaySec / 60);
@@ -904,7 +908,9 @@ async function boot(): Promise<void> {
       const stateText = v.gpsStale
         ? '通信遅延'
         : v.waitingSignalId
-          ? '信号待ち'
+          ? v.waitingKind === 'crossing'
+            ? '踏切待ち'
+            : '信号待ち'
           : v.stopped
             ? '実測停車'
             : '推定走行';

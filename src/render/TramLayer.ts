@@ -316,7 +316,8 @@ export function vehicleModelAltitude(
   const ground = terrainElevation ?? 0;
   // 飛行高度は滑走路で 0 m になる対地高度なので、地形の標高に一度だけ加える。
   if (vehicle.vehicleType === 'flight') return ground + vehicle.altitudeMeters + 1.5;
-  return ground + (vehicle.vehicleType === 'shinkansen' ? 8.5 : 0.6);
+  if (vehicle.vehicleType === 'shinkansen') return ground + (vehicle.altitudeMeters > 0 ? vehicle.altitudeMeters : 8.5);
+  return ground + Math.max(0, vehicle.altitudeMeters) + 0.6;
 }
 
 export class TramLayer implements mapboxgl.CustomLayerInterface {

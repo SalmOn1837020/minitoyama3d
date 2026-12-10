@@ -8,6 +8,7 @@ import { collectBusTracks, completeBusShape, matchBusBoardings } from './bus-tra
 const matchTramTrack = createTramTrackMatcher();
 const OUT_FILE = path.resolve('public/data/toyama.json');
 const SIGNALS_FILE = path.resolve('data/traffic/signals.json');
+const OSM_INFRA_FILE = path.resolve('data/traffic/osm-infra.json');
 const LINES = [
   { code: 'toyama_flight', name: '富山きときと空港', desc: '羽田・札幌・国際線フライト（TOY）', color: '#0284c7', vehicleType: 'flight', feed: 'rail', hasRt: false },
   { code: 'shinkansen', name: '北陸新幹線', desc: 'かがやき・はくたか・つるぎ', color: '#004b93', vehicleType: 'shinkansen', feed: 'rail', hasRt: false },
@@ -473,6 +474,11 @@ const stations = buildStations();
 const signals = fs.existsSync(SIGNALS_FILE)
   ? (JSON.parse(fs.readFileSync(SIGNALS_FILE, 'utf8')).signals ?? [])
   : [];
+const osmInfra = fs.existsSync(OSM_INFRA_FILE)
+  ? JSON.parse(fs.readFileSync(OSM_INFRA_FILE, 'utf8'))
+  : { crossings: [], osmZones: [] };
+const crossings = osmInfra.crossings ?? [];
+const osmZones = osmInfra.osmZones ?? [];
 const payload = {
   meta: {
     builtAt: new Date().toISOString(),
@@ -483,6 +489,8 @@ const payload = {
   lineTracks,
   stations,
   signals,
+  crossings,
+  osmZones,
   shapes,
   trips,
 };
@@ -491,5 +499,5 @@ fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
 fs.writeFileSync(OUT_FILE, JSON.stringify(payload));
 const kb = (fs.statSync(OUT_FILE).size / 1024).toFixed(1);
 console.log(
-  `Built ${OUT_FILE} (${kb} KB): ${trips.length} trips, ${stations.length} stations, ${signals.length} signals, ${Object.keys(shapes).length} shapes, ${stopNames.length} unique stop names`,
+  `Built ${OUT_FILE} (${kb} KB): ${trips.length} trips, ${stations.length} stations, ${signals.length} signals, ${crossings.length} crossings, ${osmZones.length} osmZones, ${Object.keys(shapes).length} shapes, ${stopNames.length} unique stop names`,
 );

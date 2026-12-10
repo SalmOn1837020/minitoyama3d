@@ -13,10 +13,27 @@ interface TrackedState {
   stopped: boolean;
 }
 
-function speedLimitsMps(vehicleType: VehicleType): { defaultCruise: number; maxSpeed: number; maxCatchup: number } {
-  if (vehicleType === 'tram') return { defaultCruise: 4.5, maxSpeed: 10.5, maxCatchup: 14.0 };
-  if (vehicleType === 'bus') return { defaultCruise: 5.0, maxSpeed: 12.5, maxCatchup: 16.0 };
-  return { defaultCruise: 10.0, maxSpeed: 26.0, maxCatchup: 32.0 };
+function speedLimitsMps(
+  vehicleType: VehicleType,
+  zoneMaxSpeedMps?: number,
+  dedicatedTrack?: boolean,
+): { defaultCruise: number; maxSpeed: number; maxCatchup: number } {
+  const hasZoneSpeed = typeof zoneMaxSpeedMps === 'number' && zoneMaxSpeedMps > 0;
+  if (vehicleType === 'tram') {
+    if (dedicatedTrack) {
+      const maxSpeed = hasZoneSpeed ? Math.max(10.5, Math.min(18.0, zoneMaxSpeedMps)) : 16.5;
+      return { defaultCruise: 8.5, maxSpeed, maxCatchup: Math.max(18.0, maxSpeed + 3.5) };
+    }
+    const maxSpeed = hasZoneSpeed ? Math.max(7.5, Math.min(12.5, zoneMaxSpeedMps)) : 10.5;
+    return { defaultCruise: 4.5, maxSpeed, maxCatchup: 14.0 };
+  }
+  if (vehicleType === 'bus') {
+    const maxSpeed = hasZoneSpeed ? Math.max(6.5, Math.min(18.0, zoneMaxSpeedMps)) : 12.5;
+    const defaultCruise = hasZoneSpeed ? Math.max(3.5, Math.min(10.0, zoneMaxSpeedMps * 0.55)) : 5.0;
+    return { defaultCruise, maxSpeed, maxCatchup: Math.max(16.0, maxSpeed + 3.5) };
+  }
+  const maxSpeed = hasZoneSpeed ? Math.max(16.0, Math.min(72.0, zoneMaxSpeedMps)) : 26.0;
+  return { defaultCruise: 10.0, maxSpeed, maxCatchup: Math.max(32.0, maxSpeed + 6.0) };
 }
 
 function wrapDayDiff(diffSec: number): number {
@@ -80,6 +97,8 @@ export class LiveTracker {
     stopTimeByIdx?: ReadonlyMap<number, number>;
     gpsSecOfDay?: number;
     nextSignalAlong?: number;
+    zoneMaxSpeedMps?: number;
+    dedicatedTrack?: boolean;
   }): { along: number; stopped: boolean; stationary: boolean; gpsAgeSec: number; stale: boolean } {
     const {
       key,
@@ -94,8 +113,10 @@ export class LiveTracker {
       stopTimeByIdx,
       gpsSecOfDay,
       nextSignalAlong,
+      zoneMaxSpeedMps,
+      dedicatedTrack,
     } = params;
-    const limits = speedLimitsMps(vehicleType);
+    const limits = speedLimitsMps(vehicleType, zoneMaxSpeedMps, dedicatedTrack);
     const totalLen = trip.stops[trip.stops.length - 1]?.[2] ?? snappedAlong;
     const clampedGpsAlong = Math.max(0, Math.min(totalLen, snappedAlong));
 
