@@ -25,7 +25,7 @@ import { attachBottomSheetGestures, type SheetState } from './ui/bottomSheet';
 import { toggleLineVisibility } from './ui/lineFilter';
 import { buildShareUrl, parseShareState } from './ui/shareState';
 import type { RtSnapshot } from './transit/decodeGtfsRt';
-import { LiveTracker } from './transit/liveTracker';
+import { computeNextPollDelayMs, LiveTracker } from './transit/liveTracker';
 import {
   buildShapeIndex,
   computeActiveVehicles,
@@ -39,7 +39,6 @@ import {
 
 const MAPBOX_AUTH_MESSAGE =
   'Mapbox の認証に失敗しました。公開トークンの権限と、このサイトが許可 URL に含まれているかを確認してください。';
-const POLL_MS = 8_000;
 const DELAY_THRESHOLD_SEC = 180;
 const HINT_STORAGE_KEY = 'minitoyama3d_hint_dismissed';
 
@@ -743,7 +742,8 @@ async function boot(): Promise<void> {
       const lineName = lineByCode.get(activeVehicle.line)?.name ?? activeVehicle.line;
       followSwatchEl.dataset.line = activeVehicle.line;
       if (isChase) {
-        followLabelEl.textContent = `${lineName} · ${activeVehicle.headsign}`;
+        const staleTag = activeVehicle.gpsStale ? ' · GPS遅延' : '';
+        followLabelEl.textContent = `${lineName} · ${activeVehicle.headsign}${staleTag}`;
         btnFollowSwitch.textContent = '俯瞰へ';
         btnFollowStop.textContent = '降車';
         if (activeVehicle.waitingSignalId) {
@@ -780,11 +780,13 @@ async function boot(): Promise<void> {
         }
         chaseHudEl.hidden = false;
       } else {
-        const statusText = activeVehicle.waitingSignalId
-          ? '信号待ち'
-          : activeVehicle.stopped
-            ? `${activeVehicle.currentStop} 停車`
-            : `次: ${activeVehicle.nextStop}`;
+        const statusText = activeVehicle.gpsStale
+          ? 'GPS遅延'
+          : activeVehicle.waitingSignalId
+            ? '信号待ち'
+            : activeVehicle.stopped
+              ? `${activeVehicle.currentStop} 停車`
+              : `次: ${activeVehicle.nextStop}`;
         followLabelEl.textContent = `俯瞰追尾: ${lineName} · ${statusText}`;
         btnFollowSwitch.textContent = '車窓へ';
         btnFollowStop.textContent = '解除';
@@ -898,7 +900,15 @@ async function boot(): Promise<void> {
     }
 
     if (v.source === 'live') {
-      detailSourceEl.textContent = `GTFS-RT GPS（${v.vehicleLabel || 'リアルタイム'}）`;
+      const ageText = typeof v.gpsAgeSec === 'number' ? `・${v.gpsAgeSec}秒前` : '';
+      const stateText = v.gpsStale
+        ? '通信遅延'
+        : v.waitingSignalId
+          ? '信号待ち'
+          : v.stopped
+            ? '実測停車'
+            : '推定走行';
+      detailSourceEl.textContent = `GTFS-RT GPS（${v.vehicleLabel || '実測'}${ageText} / ${stateText}）`;
     } else if (v.source === 'gtfs-schedule') {
       detailSourceEl.textContent = '時刻表補間（GTFS-JP）';
     } else {
@@ -1022,28 +1032,70 @@ async function boot(): Promise<void> {
     }
   });
 
+  let pollTimerId: number | null = null;
+  let clockOffsetMs = 0;
+  let lastFeedTimeMs = 0;
+  let estimatedFeedPeriodMs = 20_000;
+
+  function scheduleNextPoll(hadFreshUpdate: boolean): void {
+    if (pollTimerId !== null) {
+      window.clearTimeout(pollTimerId);
+      pollTimerId = null;
+    }
+    if (!liveMode) return;
+    const delayMs = computeNextPollDelayMs({
+      lastFeedTimeMs,
+      estimatedPeriodMs: estimatedFeedPeriodMs,
+      serverNowMs: Date.now() + clockOffsetMs,
+      hadFreshUpdate,
+    });
+    pollTimerId = window.setTimeout(() => {
+      pollTimerId = null;
+      void pollGtfsRt();
+    }, delayMs);
+  }
+
   async function pollGtfsRt(manual = false): Promise<void> {
     if (!liveMode) return;
-    feedStatusEl.textContent = 'GTFS-RTを取得しています';
+    if (manual) feedStatusEl.textContent = 'GTFS-RTを取得しています';
+    const reqStart = Date.now();
+    let hadFreshUpdate = false;
     try {
       const res = await fetch('/api/gtfs-rt');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const snap = (await res.json()) as RtSnapshot;
+      const reqEnd = Date.now();
+      if (snap.fetchedAt > 0 && reqEnd - reqStart < 5_000) {
+        const rawOffset = snap.fetchedAt - (reqStart + reqEnd) / 2;
+        // Ignore small (<3s) jitter caused by edge cache age; compensate real device clock skew
+        clockOffsetMs = Math.abs(rawOffset) > 3_000 ? rawOffset : 0;
+      }
       // Ignore out-of-order cached snapshots older than the feed we already hold
       if (rtSnapshot && snap.feedTimestamp > 0 && rtSnapshot.feedTimestamp > 0 && snap.feedTimestamp < rtSnapshot.feedTimestamp) {
         if (manual) showToast('最新データを表示中です');
         return;
       }
+      const feedMs = snap.feedTimestamp > 0 ? snap.feedTimestamp * 1000 : snap.fetchedAt;
+      hadFreshUpdate = feedMs > lastFeedTimeMs;
+      if (hadFreshUpdate) {
+        const delta = lastFeedTimeMs > 0 ? feedMs - lastFeedTimeMs : 0;
+        if (delta >= 10_000 && delta <= 35_000) {
+          estimatedFeedPeriodMs = Math.round(estimatedFeedPeriodMs * 0.6 + delta * 0.4);
+        }
+        lastFeedTimeMs = feedMs;
+      }
       rtSnapshot = snap;
       rtError = null;
-      const feedSec = snap.feedTimestamp > 0 ? snap.feedTimestamp * 1000 : snap.fetchedAt;
-      const synced = formatClock(getJstParts(feedSec).secOfDay);
-      feedStatusEl.textContent = `GTFS-RT GPS ${synced}`;
+      const synced = formatClock(getJstParts(feedMs).secOfDay);
+      const ageSec = Math.max(0, Math.round((Date.now() + clockOffsetMs - feedMs) / 1000));
+      feedStatusEl.textContent = `GTFS-RT GPS ${synced}（${ageSec}秒前）`;
       if (manual) showToast('最新の運行データを取得しました');
     } catch (err) {
       rtError = err instanceof Error ? err.message : '接続エラー';
       feedStatusEl.textContent = 'GTFS-RT取得失敗（時刻表で補間中）';
       if (manual) showToast('リアルタイム取得に失敗しました');
+    } finally {
+      scheduleNextPoll(hadFreshUpdate);
     }
   }
 
@@ -1369,7 +1421,6 @@ async function boot(): Promise<void> {
   updateFollowUi();
   void pollGtfsRt();
   void refreshWeather();
-  window.setInterval(() => void pollGtfsRt(), POLL_MS);
   window.setInterval(() => void refreshWeather(), 600_000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && liveMode) {
@@ -1391,7 +1442,7 @@ async function boot(): Promise<void> {
       }
     }
 
-    const epochMs = liveMode ? Date.now() : simEpochMs;
+    const epochMs = liveMode ? Date.now() + clockOffsetMs : simEpochMs;
     const parts = getJstParts(epochMs);
     const phase = resolveLightingPhase(lightMode, parts.secOfDay);
 
@@ -1480,6 +1531,11 @@ async function boot(): Promise<void> {
 
       if (!liveMode) {
         feedStatusEl.textContent = simSpeed === 0 ? '時刻表シミュレーション一時停止' : '時刻表シミュレーション中';
+      } else if (rtSnapshot && !rtError) {
+        const feedMs = rtSnapshot.feedTimestamp > 0 ? rtSnapshot.feedTimestamp * 1000 : rtSnapshot.fetchedAt;
+        const synced = formatClock(getJstParts(feedMs).secOfDay);
+        const ageSec = Math.max(0, Math.round((epochMs - feedMs) / 1000));
+        feedStatusEl.textContent = `GTFS-RT GPS ${synced}（${ageSec}秒前）`;
       }
 
       const counts = new Map<string, number>();

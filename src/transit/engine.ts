@@ -104,6 +104,8 @@ export interface ActiveVehicle {
   stopped: boolean;
   waitingSignalId?: string;
   waitingSignalName?: string;
+  gpsAgeSec?: number;
+  gpsStale?: boolean;
 }
 
 const METERS_PER_LAT = 110970;
@@ -210,7 +212,10 @@ export function snapToShape(
   lat: number,
   minAlong = 0,
   maxAlong = Infinity,
+  preferredBearing?: number,
 ): { lng: number; lat: number; bearing: number; along: number; distanceMeters: number } {
+  const hasBearing = typeof preferredBearing === 'number' && Number.isFinite(preferredBearing) && preferredBearing > 0;
+  let bestScore = Infinity;
   let bestDist = Infinity;
   let bestAlong = minAlong;
   for (let i = 0; i < coords.length - 1; i++) {
@@ -224,7 +229,15 @@ export function snapToShape(
     const py = (lat - y1) * METERS_PER_LAT;
     const t = lenSq > 0 ? Math.max(0, Math.min(1, (px * segDx + py * segDy) / lenSq)) : 0;
     const d = Math.hypot(px - t * segDx, py - t * segDy);
-    if (d < bestDist) {
+    let score = d;
+    if (hasBearing && lenSq > 0.25) {
+      const segBearing = ((Math.atan2(segDx, segDy) * 180) / Math.PI + 360) % 360;
+      const cosDiff = Math.cos(((segBearing - preferredBearing) * Math.PI) / 180);
+      // Penalize opposite-direction lanes on loops / parallel tracks without overriding large distance gaps
+      score += (1 - cosDiff) * 28;
+    }
+    if (score < bestScore) {
+      bestScore = score;
       bestDist = d;
       bestAlong = cum[i] + t * Math.sqrt(lenSq);
     }
@@ -519,7 +532,7 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
     handledTrips.add(tripId);
     const { delaySec, stopTimeByIdx } = resolveTripRealtime(trip, tuByTrip.get(tripId));
 
-    // Constrain track snapping near v.stopSequence so loop / out-and-back routes never snap to the reverse track
+    // Constrain track snapping near v.stopSequence and heading so loop / out-and-back routes never snap to the reverse track
     const seqIdx =
       typeof v.stopSequence === 'number' && v.stopSequence >= 1
         ? Math.min(trip.stops.length - 1, v.stopSequence - 1)
@@ -533,15 +546,35 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
             v.lat,
             Math.max(0, trip.stops[Math.max(0, seqIdx - 1)][2] - 350),
             trip.stops[Math.min(trip.stops.length - 1, seqIdx + 1)][2] + 350,
+            v.bearing,
           )
-        : snapToShape(shape.coords, cum, v.lng, v.lat);
+        : snapToShape(shape.coords, cum, v.lng, v.lat, 0, Infinity, v.bearing);
     if (snapped.distanceMeters >= 200) {
-      const fullSnap = snapToShape(shape.coords, cum, v.lng, v.lat);
+      const fullSnap = snapToShape(shape.coords, cum, v.lng, v.lat, 0, Infinity, v.bearing);
       if (fullSnap.distanceMeters < snapped.distanceMeters) snapped = fullSnap;
     }
 
     const useSnapped = snapped.distanceMeters < 180;
     const anchorEpochMs = v.timestamp > 0 ? v.timestamp * 1000 : (rt?.fetchedAt ?? epochMs);
+    const gpsSecOfDay = getJstParts(anchorEpochMs).secOfDay;
+
+    // Locate the first traffic signal ahead of the GPS anchor for road vehicles
+    let nextSignalAlong: number | undefined;
+    if (
+      useSnapped &&
+      (lineMeta.vehicleType === 'tram' || lineMeta.vehicleType === 'bus') &&
+      dataset.signals?.length
+    ) {
+      for (const offset of [20, 45, 75, 105]) {
+        const probe = pointAlongShape(shape.coords, cum, snapped.along + offset);
+        if (findNearestSignal(dataset.signals, probe.lng, probe.lat, 24)) {
+          nextSignalAlong = Math.max(snapped.along, snapped.along + offset - 10);
+          break;
+        }
+      }
+    }
+
+    const fallbackAgeSec = Math.max(0, Math.round((epochMs - anchorEpochMs) / 1000));
     const projected = useSnapped
       ? liveTracker
         ? liveTracker.update({
@@ -554,6 +587,9 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
             status: v.status,
             liveSpeedMps: v.speed,
             seqIdx,
+            stopTimeByIdx,
+            gpsSecOfDay,
+            nextSignalAlong,
           })
         : {
             ...projectLiveAlong(
@@ -568,8 +604,16 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
               stopTimeByIdx,
             ),
             stationary: typeof v.speed === 'number' && v.speed < 0.8,
+            gpsAgeSec: fallbackAgeSec,
+            stale: fallbackAgeSec >= 45,
           }
-      : { along: snapped.along, stopped: v.status === 1, stationary: typeof v.speed === 'number' && v.speed < 0.8 };
+      : {
+          along: snapped.along,
+          stopped: v.status === 1,
+          stationary: typeof v.speed === 'number' && v.speed < 0.8,
+          gpsAgeSec: fallbackAgeSec,
+          stale: fallbackAgeSec >= 45,
+        };
     const projectedPt = useSnapped ? pointAlongShape(shape.coords, cum, projected.along) : null;
     const outLng = projectedPt ? projectedPt.lng : v.lng;
     const outLat = projectedPt ? projectedPt.lat : v.lat;
@@ -640,6 +684,8 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       upcomingStops,
       vehicleLabel: v.label || v.vehicleId,
       stopped: projected.stopped || Boolean(waitingSignalId),
+      gpsAgeSec: projected.gpsAgeSec,
+      gpsStale: projected.stale,
       ...(waitingSignalId ? { waitingSignalId, waitingSignalName } : {}),
     });
   }
@@ -669,6 +715,8 @@ export function computeActiveVehicles(params: ComputeParams): ActiveVehicle[] {
       upcomingStops: [],
       vehicleLabel: v.label || v.vehicleId,
       stopped: v.status === 1,
+      gpsAgeSec: Math.max(0, Math.round((epochMs - (v.timestamp > 0 ? v.timestamp * 1000 : (rt?.fetchedAt ?? epochMs))) / 1000)),
+      gpsStale: Math.max(0, Math.round((epochMs - (v.timestamp > 0 ? v.timestamp * 1000 : (rt?.fetchedAt ?? epochMs))) / 1000)) >= 45,
     });
   }
 

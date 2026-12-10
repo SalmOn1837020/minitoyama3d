@@ -18,7 +18,7 @@ const FEEDS: Array<{ key: RtFeedKey; vpUrl: string; tuUrl: string }> = [
   },
 ];
 
-// Production Cloudflare Worker proxy: merges Toyama Tram, Manyosen, and Chitetsu Bus GTFS-RT with 5s edge cache
+// Production Cloudflare Worker proxy: merges Toyama Tram, Manyosen, and Chitetsu Bus GTFS-RT with 2s edge cache
 export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -29,10 +29,10 @@ export default {
     const headers = {
       'Content-Type': 'application/json; charset=utf-8',
       'Access-Control-Allow-Origin': '*',
-      'Cache-Control': 'public, max-age=5',
+      'Cache-Control': 'public, max-age=2',
     };
 
-    const fetchOpts = { cf: { cacheTtl: 5, cacheEverything: true } } as RequestInit;
+    const fetchOpts = { cf: { cacheTtl: 2, cacheEverything: true } } as RequestInit;
 
     const settled = await Promise.allSettled(
       FEEDS.map(async (feed) => {
