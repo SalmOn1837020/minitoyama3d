@@ -66,8 +66,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for fingerprinted Vite assets and static icons
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
+  // Cache-first for fingerprinted Vite assets, static icons, and local Draco WASM decoder
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/draco/')) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>

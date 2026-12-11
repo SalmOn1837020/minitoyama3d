@@ -43,6 +43,7 @@ export interface ToyamaMapHandle {
   railDiagram: RailDiagram;
   map: mapboxgl.Map;
   setBuildings3dEnabled(enabled: boolean): void;
+  setPlateauClipBounds(boundsList: ReadonlyArray<readonly [number, number, number, number]>): void;
   setMountains3dEnabled(enabled: boolean): void;
   setSignalsEnabled(enabled: boolean): void;
   setTrafficEnabled(enabled: boolean): void;
@@ -310,6 +311,22 @@ export async function createToyamaMap(
       },
     });
 
+    // Clip out Mapbox Standard 3D buildings inside loaded PLATEAU (Takaoka/Imizu) footprints to avoid Z-fighting
+    map.addSource('plateau-building-clip', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+    });
+
+    map.addLayer({
+      id: 'plateau-building-clip-layer',
+      type: 'clip',
+      source: 'plateau-building-clip',
+      minzoom: 12.5,
+      layout: {
+        'clip-layer-types': ['model'],
+      },
+    });
+
     const signalLayerIds = [
       'tram-signals-dot',
       'bus-signals-dot',
@@ -469,6 +486,29 @@ export async function createToyamaMap(
         buildingsEnabled = enabled;
         map.setConfigProperty('basemap', 'show3dBuildings', enabled);
         map.setConfigProperty('basemap', 'show3dLandmarks', enabled);
+      },
+      setPlateauClipBounds(boundsList) {
+        const src = map.getSource<mapboxgl.GeoJSONSource>('plateau-building-clip');
+        if (!src) return;
+        src.setData({
+          type: 'FeatureCollection',
+          features: boundsList.map(([w, s, e, n]) => ({
+            type: 'Feature' as const,
+            properties: {},
+            geometry: {
+              type: 'Polygon' as const,
+              coordinates: [
+                [
+                  [w, s],
+                  [e, s],
+                  [e, n],
+                  [w, n],
+                  [w, s],
+                ],
+              ],
+            },
+          })),
+        });
       },
       setMountains3dEnabled(enabled) {
         setTerrainEnabled(map, enabled);

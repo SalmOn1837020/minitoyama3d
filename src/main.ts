@@ -14,6 +14,8 @@ import {
   type WindowSeat,
 } from './map/followCamera';
 import { resolveLightingPhase, type LightingMode } from './map/lighting';
+import { PlateauLayer } from './render/PlateauLayer';
+import { PLATEAU_CITIES } from './render/plateauTiles';
 import { TramLayer } from './render/TramLayer';
 import {
   fetchToyamaWeather,
@@ -418,6 +420,7 @@ async function boot(): Promise<void> {
   }
 
   let mapHandle: ToyamaMapHandle;
+  let plateauLayer: PlateauLayer;
   try {
     const initialTime = getJstParts(liveMode ? Date.now() : simEpochMs);
     mapHandle = await createToyamaMap(
@@ -437,6 +440,17 @@ async function boot(): Promise<void> {
       selectStation,
       handleEmptyMapClick,
     );
+    const loadedPlateauCities = new Set<string>();
+    plateauLayer = new PlateauLayer({
+      enabled: buildings3dEnabled,
+      onCityLoaded: (cityId) => {
+        loadedPlateauCities.add(cityId);
+        mapHandle.setPlateauClipBounds(
+          PLATEAU_CITIES.filter((c) => loadedPlateauCities.has(c.id)).map((c) => c.bounds),
+        );
+      },
+    });
+    mapHandle.map.addLayer(plateauLayer);
     vehicleLayer.setRailDiagram(mapHandle.railDiagram);
     mapHandle.map.addLayer(vehicleLayer);
   } catch (error) {
@@ -1165,6 +1179,7 @@ async function boot(): Promise<void> {
     btnBuildings.classList.toggle('is-active', buildings3dEnabled);
     btnBuildings.setAttribute('aria-pressed', String(buildings3dEnabled));
     mapHandle.setBuildings3dEnabled(buildings3dEnabled);
+    plateauLayer.setEnabled(buildings3dEnabled);
     syncUrl();
   });
 
@@ -1473,6 +1488,7 @@ async function boot(): Promise<void> {
     weatherOverlay.setState(resolvedWeather, phase === 'night');
     weatherOverlay.tick(dtSec);
 
+    plateauLayer.setLighting(phase, parts.secOfDay);
     vehicleLayer.setLighting(phase, parts.secOfDay);
     vehicleLayer.setVehicles(displayedVehicles);
     mapHandle.setLighting(phase);
