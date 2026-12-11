@@ -28,8 +28,10 @@
   --color-line-tram-456: #0e7490;
   --color-line-manyosen: #e11d48;
   --color-line-chitetsu-bus: #6d28d9;
+  --color-line-kaetsuno-bus: #0d9488;
   --color-line-sekaiisan-bus: #b45309;
   --color-line-maidohaya-bus: #db2777;
+  --color-line-community-bus: #16a34a;
   --color-scrim: oklch(95.5% 0.006 250 / 0.94);
   --color-bar-bg: oklch(11% 0.014 262);
   --color-bar-ink: oklch(95.5% 0.006 250);

@@ -27,7 +27,7 @@ const OVERPASS_URLS = [
 ];
 const BBOX = '36.45,136.80,36.98,137.65';
 const TRAM_LINES = ['tram_12', 'tram_3', 'tram_456', 'manyosen'];
-const BUS_LINES = ['chitetsu_bus', 'maidohaya_bus', 'sekaiisan_bus'];
+const BUS_LINES = ['chitetsu_bus', 'kaetsuno_bus', 'maidohaya_bus', 'sekaiisan_bus', 'community_bus'];
 const RAIL_LINES = ['shinkansen', 'ainokaze', 'jr_takayama', 'jr_himi', 'jr_johana', 'chitetsu_main', 'chitetsu_tateyama', 'chitetsu_fujikoshi'];
 const ROUTE_TOL_M = 28;
 const CROSSING_CLUSTER_M = 25;

@@ -4,6 +4,7 @@ import { createStopProjector, optionalMeasure, polylineLength } from './stop-dis
 import { railServices } from './rail-services.mjs';
 import { createTramTrackMatcher } from './tram-tracks.mjs';
 import { collectBusTracks, completeBusShape, matchBusBoardings } from './bus-tracks.mjs';
+import { simplifyCoords } from './osm-infra-core.mjs';
 
 const matchTramTrack = createTramTrackMatcher();
 const OUT_FILE = path.resolve('public/data/toyama.json');
@@ -22,8 +23,10 @@ const LINES = [
   { code: 'tram_456', name: '富山市内電車 4〜6系統', desc: '富山港線（ポートラム）', color: '#0e7490', vehicleType: 'tram', feed: 'tram', hasRt: true },
   { code: 'manyosen', name: '万葉線', desc: '高岡駅 ⇄ 中新湊 ⇄ 越ノ潟', color: '#e11d48', vehicleType: 'tram', feed: 'manyosen', hasRt: true },
   { code: 'chitetsu_bus', name: '富山地鉄バス', desc: '富山市・県内路線バス', color: '#6d28d9', vehicleType: 'bus', feed: 'bus', hasRt: true },
-  { code: 'sekaiisan_bus', name: '世界遺産バス', desc: '高岡 ⇄ 五箇山 ⇄ 白川郷（加越能）', color: '#b45309', vehicleType: 'bus', feed: 'sekaiisan', hasRt: false },
-  { code: 'maidohaya_bus', name: 'まいどはやバス', desc: '富山市街循環コミュニティバス', color: '#db2777', vehicleType: 'bus', feed: 'maidohaya', hasRt: false },
+  { code: 'kaetsuno_bus', name: '加越能バス', desc: '高岡・射水・氷見・砺波・南砺 一般路線', color: '#0d9488', vehicleType: 'bus', feed: 'kaetsuno', hasRt: true },
+  { code: 'sekaiisan_bus', name: '世界遺産バス', desc: '高岡 ⇄ 五箇山 ⇄ 白川郷（加越能）', color: '#b45309', vehicleType: 'bus', feed: 'sekaiisan', hasRt: true },
+  { code: 'maidohaya_bus', name: 'まいどはやバス', desc: '富山市街循環コミュニティバス', color: '#db2777', vehicleType: 'bus', feed: 'maidohaya', hasRt: true },
+  { code: 'community_bus', name: '県内コミュニティバス', desc: '富山市地域・高岡・射水・魚津・黒部・滑川・砺波・南砺・小矢部・上市・立山・入善・朝日', color: '#16a34a', vehicleType: 'bus', feed: 'community', hasRt: true },
 ];
 
 function splitCsvLine(line) {
@@ -67,8 +70,8 @@ function timeToSec(hms) {
   return h * 3600 + m * 60 + (s || 0);
 }
 
-function roundCoords(coords) {
-  const rounded = coords.map(([lng, lat]) => [Number(lng.toFixed(6)), Number(lat.toFixed(6))]);
+function roundCoords(coords, decimals = 6) {
+  const rounded = coords.map(([lng, lat]) => [Number(lng.toFixed(decimals)), Number(lat.toFixed(decimals))]);
   return rounded.filter(([x, y], i) => i === 0 || x !== rounded[i - 1][0] || y !== rounded[i - 1][1]);
 }
 
@@ -114,14 +117,15 @@ function buildStations() {
   });
 }
 
-function loadGtfsFeed({ dir, feedKey, includeStations, mapLine, completeShape }) {
+function loadGtfsFeed({ dir, feedKey, includeStations, mapLine, completeShape, headsignPrefix, compactBus }) {
   const read = (file) => parseCsv(fs.readFileSync(path.join(dir, file), 'utf8'));
+  const readOpt = (file) => (fs.existsSync(path.join(dir, file)) ? read(file) : []);
   const stopsRaw = read('stops.txt');
-  const shapesRaw = read('shapes.txt');
+  const shapesRaw = readOpt('shapes.txt');
   const tripsRaw = read('trips.txt');
   const stopTimesRaw = read('stop_times.txt');
-  const calRaw = read('calendar.txt');
-  const calDatesRaw = fs.existsSync(path.join(dir, 'calendar_dates.txt')) ? read('calendar_dates.txt') : [];
+  const calRaw = readOpt('calendar.txt');
+  const calDatesRaw = readOpt('calendar_dates.txt');
 
   for (const c of calRaw) {
     const key = `${feedKey}:${c.service_id}`;
@@ -188,7 +192,10 @@ function loadGtfsFeed({ dir, feedKey, includeStations, mapLine, completeShape })
     const rawCoords = pts.map((p) => [p.lng, p.lat]);
     const boarding = feedKey === 'bus' ? matchBusBoardings(rawCoords) : undefined;
     const coords = boarding?.path ?? rawCoords;
-    const finalCoords = roundCoords(completeShape ? completeShape(rawId, coords) : coords);
+    const completed = completeShape ? completeShape(rawId, coords) : coords;
+    const finalCoords = compactBus
+      ? roundCoords(simplifyCoords(completed, 3), 5)
+      : roundCoords(completed);
     const project = createStopProjector(finalCoords, boarding?.relocateMeasurePoints(pts) ?? pts);
     projectByShape.set(rawId, boarding ? (stops) => project(boarding.relocateStops(stops)) : project);
     shapes[`${feedKey}:${rawId}`] = { coords: finalCoords, length: polylineLength(finalCoords) };
@@ -210,14 +217,33 @@ function loadGtfsFeed({ dir, feedKey, includeStations, mapLine, completeShape })
   let count = 0;
   for (const t of tripsRaw) {
     const stList = stByTrip.get(t.trip_id);
-    const shapeKey = `${feedKey}:${t.shape_id}`;
-    const shape = shapes[shapeKey];
     if (!stList || stList.length < 2) continue;
-    if (!shape) throw new Error(`経路が存在しません: ${shapeKey} (${t.trip_id})`);
     stList.sort((a, b) => a.seq - b.seq);
 
+    let shapeIdRaw = t.shape_id;
+    let shapeKey = shapeIdRaw ? `${feedKey}:${shapeIdRaw}` : '';
+    let shape = shapeKey ? shapes[shapeKey] : undefined;
+    if (!shape) {
+      // Fallback for community bus feeds without shapes.txt: build stop-to-stop polyline
+      const stopCoords = roundCoords(
+        stList
+          .map((st) => stopById[st.stopId])
+          .filter(Boolean)
+          .map((info) => [info.lng, info.lat]),
+      );
+      if (stopCoords.length < 2) continue;
+      shapeIdRaw = `auto_${stList.map((st) => st.stopId).join('_')}`;
+      shapeKey = `${feedKey}:${shapeIdRaw}`;
+      if (!shapes[shapeKey]) {
+        shapes[shapeKey] = { coords: stopCoords, length: polylineLength(stopCoords) };
+        const pts = stopCoords.map(([lng, lat]) => ({ lng, lat, measure: undefined }));
+        projectByShape.set(shapeIdRaw, createStopProjector(stopCoords, pts));
+      }
+      shape = shapes[shapeKey];
+    }
+
     const line = mapLine(t.route_id);
-    const pattern = JSON.stringify([t.shape_id, ...stList.map((st) => [st.stopId, st.measure])]);
+    const pattern = JSON.stringify([shapeIdRaw, ...stList.map((st) => [st.stopId, st.measure])]);
     let distances = stopPatternDistances.get(pattern);
     if (!distances) {
       const positions = stList.map((st) => {
@@ -225,18 +251,26 @@ function loadGtfsFeed({ dir, feedKey, includeStations, mapLine, completeShape })
         if (!info) throw new Error(`停留所が存在しません: ${feedKey}/${t.trip_id}/${st.stopId}`);
         return { ...info, stopId: st.stopId, measure: st.measure };
       });
-      distances = projectByShape.get(t.shape_id)(positions);
+      distances = projectByShape.get(shapeIdRaw)(positions);
       stopPatternDistances.set(pattern, distances);
     }
     const stops = stList.map((st, i) => [
       st.arr, st.dep, distances[i], internStopName(stopById[st.stopId].name),
     ]);
 
+    const rawHeadsign = (t.trip_headsign || t.route_id || '').trim();
+    const headsign =
+      headsignPrefix && !rawHeadsign.includes(headsignPrefix)
+        ? rawHeadsign
+          ? `${headsignPrefix} · ${rawHeadsign}`
+          : headsignPrefix
+        : rawHeadsign;
+
     trips.push({
       id: `${feedKey}:${t.trip_id}`,
       line,
       service: `${feedKey}:${t.service_id}`,
-      headsign: t.trip_headsign || t.route_id,
+      headsign,
       shapeId: shapeKey,
       start: stops[0][0],
       end: stops[stops.length - 1][1],
@@ -278,18 +312,51 @@ loadGtfsFeed({
 });
 
 // 乗り場への補正を含む同一形状を、車両の運行計算と路線の描画に使う。
-for (const [directory, feedKey, line] of [
-  ['chitetsubus', 'bus', 'chitetsu_bus'],
-  ['sekaiisan', 'sekaiisan', 'sekaiisan_bus'],
-  ['maidohaya', 'maidohaya', 'maidohaya_bus'],
-]) {
+const BUS_FEEDS = [
+  ['chitetsubus', 'bus', 'chitetsu_bus', ''],
+  ['kaetsuno', 'kaetsuno', 'kaetsuno_bus', ''],
+  ['kaetsuno_himi', 'kaetsuno_himi', 'kaetsuno_bus', '氷見周遊バス'],
+  ['sekaiisan', 'sekaiisan', 'sekaiisan_bus', ''],
+  ['maidohaya', 'maidohaya', 'maidohaya_bus', ''],
+  ['takaoka', 'takaoka', 'community_bus', '高岡市公営バス'],
+  ['imizu', 'imizu', 'community_bus', 'きときとバス'],
+  ['kurobe', 'kurobe', 'community_bus', '黒部市バス'],
+  ['uozu', 'uozu', 'community_bus', '魚津市民バス'],
+  ['namerikawa', 'namerikawa', 'community_bus', 'のるmycar'],
+  ['tonami', 'tonami', 'community_bus', '砺波市営バス'],
+  ['nanto', 'nanto', 'community_bus', '南砺市営バス'],
+  ['oyabe', 'oyabe', 'community_bus', '小矢部市営バス'],
+  ['kamiichi', 'kamiichi', 'community_bus', '上市町営バス'],
+  ['tateyama', 'tateyama', 'community_bus', '立山町営バス'],
+  ['nyuzen', 'nyuzen', 'community_bus', 'のらんマイ・カー'],
+  ['asahi', 'asahi', 'community_bus', 'あさひまちバス'],
+  ['toyama_kureha', 'toyama_kureha', 'community_bus', '呉羽いきいきバス'],
+  ['toyama_fuchu', 'toyama_fuchu', 'community_bus', '婦中コミバス'],
+  ['toyama_yatsuo', 'toyama_yatsuo', 'community_bus', '八尾コミバス'],
+  ['toyama_oyama', 'toyama_oyama', 'community_bus', '大山コミバス'],
+  ['toyama_horikawa', 'toyama_horikawa', 'community_bus', '堀川南コミバス'],
+  ['toyama_yamada', 'toyama_yamada', 'community_bus', '山田コミバス'],
+];
+
+const busLinesLoaded = new Set();
+for (const [directory, feedKey, line, headsignPrefix] of BUS_FEEDS) {
+  const dir = path.resolve('data/raw', directory);
+  if (!fs.existsSync(dir)) {
+    console.warn(`Skipping missing GTFS directory: ${dir}`);
+    continue;
+  }
   loadGtfsFeed({
-    dir: path.resolve('data/raw', directory),
+    dir,
     feedKey,
     includeStations: false,
     mapLine: () => line,
+    headsignPrefix,
+    compactBus: line === 'kaetsuno_bus' || line === 'community_bus',
     completeShape: feedKey === 'bus' ? (_id, coords) => completeBusShape(coords) : undefined,
   });
+  busLinesLoaded.add(line);
+}
+for (const line of busLinesLoaded) {
   lineTracks[line] = collectBusTracks(lineTracks[line]);
 }
 

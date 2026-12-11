@@ -1008,8 +1008,10 @@ body {
 .line-swatch[data-line="tram_456"] { background: var(--color-line-tram-456); }
 .line-swatch[data-line="manyosen"] { background: var(--color-line-manyosen); }
 .line-swatch[data-line="chitetsu_bus"] { background: var(--color-line-chitetsu-bus); }
+.line-swatch[data-line="kaetsuno_bus"] { background: var(--color-line-kaetsuno-bus); }
 .line-swatch[data-line="sekaiisan_bus"] { background: var(--color-line-sekaiisan-bus); }
 .line-swatch[data-line="maidohaya_bus"] { background: var(--color-line-maidohaya-bus); }
+.line-swatch[data-line="community_bus"] { background: var(--color-line-community-bus); }
 
 .line-name-row {
   display: flex;

@@ -1,24 +1,9 @@
 import { decodeGtfsRtFeed, type RtFeedKey, type RtSnapshot, type RtTripUpdate, type RtVehicle } from '../src/transit/decodeGtfsRt';
+import { GTFS_RT_FEEDS, selectTripUpdateFeeds } from '../src/transit/rtFeeds';
 
-const FEEDS: Array<{ key: RtFeedKey; vpUrl: string; tuUrl: string }> = [
-  {
-    key: 'tram',
-    vpUrl: 'https://gtfs-rt-files.buscatch.jp/toyama/chitetsu_tram/VehiclePositions.pb',
-    tuUrl: 'https://gtfs-rt-files.buscatch.jp/toyama/chitetsu_tram/TripUpdates.pb',
-  },
-  {
-    key: 'manyosen',
-    vpUrl: 'https://gtfs-rt-files.buscatch.jp/toyama/manyo_line/VehiclePositions.pb',
-    tuUrl: 'https://gtfs-rt-files.buscatch.jp/toyama/manyo_line/TripUpdates.pb',
-  },
-  {
-    key: 'bus',
-    vpUrl: 'https://gtfs-rt-files.buscatch.jp/toyama/chitetsu/VehiclePositions.pb',
-    tuUrl: 'https://gtfs-rt-files.buscatch.jp/toyama/chitetsu/TripUpdates.pb',
-  },
-];
-
-// Production Cloudflare Worker proxy: merges Toyama Tram, Manyosen, and Chitetsu Bus GTFS-RT with 2s edge cache
+// Production Cloudflare Worker proxy: merges all 25 active Toyama GTFS-RT feeds with 2s edge cache.
+// Fetches VehiclePositions for all 25 feeds first, then TripUpdates only for active feeds (capped at 23)
+// so total subrequests never exceed 48 (staying safely below Cloudflare Workers' 50-subrequest limit).
 export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -34,14 +19,32 @@ export default {
 
     const fetchOpts = { cf: { cacheTtl: 2, cacheEverything: true } } as RequestInit;
 
-    const settled = await Promise.allSettled(
-      FEEDS.map(async (feed) => {
-        const [vpRes, tuRes] = await Promise.all([fetch(feed.vpUrl, fetchOpts), fetch(feed.tuUrl, fetchOpts)]);
-        const vpBuf = vpRes.ok ? new Uint8Array(await vpRes.arrayBuffer()) : null;
-        const tuBuf = tuRes.ok ? new Uint8Array(await tuRes.arrayBuffer()) : null;
-        const vp = vpBuf ? decodeGtfsRtFeed(vpBuf) : { timestamp: 0, vehicles: [], tripUpdates: [] };
-        const tu = tuBuf ? decodeGtfsRtFeed(tuBuf) : { timestamp: 0, vehicles: [], tripUpdates: [] };
-        return { key: feed.key, vp, tu };
+    const vpSettled = await Promise.allSettled(
+      GTFS_RT_FEEDS.map(async (feed) => {
+        const vpRes = await fetch(feed.vpUrl, fetchOpts);
+        if (!vpRes.ok) throw new Error(`HTTP ${vpRes.status}`);
+        const vpBuf = new Uint8Array(await vpRes.arrayBuffer());
+        const vp = decodeGtfsRtFeed(vpBuf);
+        return { feed, key: feed.key, vp, vehicleCount: vp.vehicles.length };
+      }),
+    );
+
+    const vpLoaded = vpSettled
+      .filter((r): r is PromiseFulfilledResult<{ feed: (typeof GTFS_RT_FEEDS)[number]; key: string; vp: ReturnType<typeof decodeGtfsRtFeed>; vehicleCount: number }> => r.status === 'fulfilled')
+      .map((r) => r.value);
+
+    if (vpLoaded.length === 0) {
+      return new Response(JSON.stringify({ error: 'All GTFS-RT upstreams failed' }), { status: 502, headers });
+    }
+
+    const tuTargets = selectTripUpdateFeeds(vpLoaded, Math.max(0, 48 - GTFS_RT_FEEDS.length));
+    const tuSettled = await Promise.allSettled(
+      tuTargets.map(async (item) => {
+        const tuRes = await fetch(item.feed.tuUrl, fetchOpts);
+        if (!tuRes.ok) return { key: item.key, timestamp: 0, tripUpdates: [] as RtTripUpdate[] };
+        const tuBuf = new Uint8Array(await tuRes.arrayBuffer());
+        const tu = decodeGtfsRtFeed(tuBuf);
+        return { key: item.key, timestamp: tu.timestamp, tripUpdates: tu.tripUpdates };
       }),
     );
 
@@ -49,15 +52,10 @@ export default {
     const tripUpdates: RtTripUpdate[] = [];
     const feedCounts: Partial<Record<RtFeedKey, number>> = {};
     let feedTimestamp = 0;
-    let succeeded = 0;
 
-    for (const item of settled) {
-      if (item.status !== 'fulfilled') continue;
-      succeeded++;
-      const { key, vp, tu } = item.value;
-      feedTimestamp = Math.max(feedTimestamp, vp.timestamp, tu.timestamp);
-      feedCounts[key] = vp.vehicles.length;
-
+    for (const { key, vp } of vpLoaded) {
+      feedTimestamp = Math.max(feedTimestamp, vp.timestamp);
+      if (vp.vehicles.length > 0) feedCounts[key] = vp.vehicles.length;
       for (const v of vp.vehicles) {
         vehicles.push({
           ...v,
@@ -66,17 +64,19 @@ export default {
           tripId: v.tripId ? `${key}:${v.tripId}` : '',
         });
       }
-      for (const u of tu.tripUpdates) {
+    }
+
+    for (const item of tuSettled) {
+      if (item.status !== 'fulfilled') continue;
+      const { key, timestamp, tripUpdates: tus } = item.value;
+      feedTimestamp = Math.max(feedTimestamp, timestamp);
+      for (const u of tus) {
         tripUpdates.push({
           ...u,
           feed: key,
           tripId: u.tripId ? `${key}:${u.tripId}` : '',
         });
       }
-    }
-
-    if (succeeded === 0) {
-      return new Response(JSON.stringify({ error: 'All GTFS-RT upstreams failed' }), { status: 502, headers });
     }
 
     const snapshot: RtSnapshot = {

@@ -1,5 +1,6 @@
 import type { RtFeedKey, RtSnapshot, RtTripUpdate, RtVehicle } from './decodeGtfsRt.ts';
 import type { LiveTracker } from './liveTracker.ts';
+import { GTFS_RT_FEED_LINE } from './rtFeeds.ts';
 
 export type VehicleType = 'flight' | 'shinkansen' | 'rail' | 'tram' | 'bus';
 
@@ -9,7 +10,7 @@ export interface TransitLine {
   desc: string;
   color: string;
   vehicleType: VehicleType;
-  feed: RtFeedKey | 'rail' | 'sekaiisan' | 'maidohaya';
+  feed: RtFeedKey | 'rail' | 'community';
   hasRt: boolean;
 }
 
@@ -583,8 +584,10 @@ function projectLiveAlong(
 }
 
 function fallbackLineForOrphan(v: RtVehicle): string {
-  if (v.feed === 'manyosen') return 'manyosen';
-  if (v.feed === 'bus') return 'chitetsu_bus';
+  if (v.feed && v.feed !== 'tram') {
+    const mapped = GTFS_RT_FEED_LINE[v.feed];
+    if (mapped) return mapped;
+  }
   const m = v.routeId.match(/\(300(\d)-/);
   const n = m ? m[1] : '1';
   if (n === '3') return 'tram_3';

@@ -1,6 +1,6 @@
 import Pbf from 'pbf';
 
-export type RtFeedKey = 'tram' | 'manyosen' | 'bus';
+export type RtFeedKey = string;
 
 export interface RtVehicle {
   id: string;

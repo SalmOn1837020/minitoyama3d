@@ -18,7 +18,7 @@ const METERS_PER_LAT = 110970;
 const METERS_PER_LNG = 111320 * Math.cos((36.7 * Math.PI) / 180);
 
 const TRAM_LINES = ['tram_12', 'tram_3', 'tram_456', 'manyosen'];
-const BUS_LINES = ['chitetsu_bus', 'maidohaya_bus', 'sekaiisan_bus'];
+const BUS_LINES = ['chitetsu_bus', 'kaetsuno_bus', 'maidohaya_bus', 'sekaiisan_bus', 'community_bus'];
 const ROUTE_TOL_M = 28;
 const CLUSTER_RADIUS_M = 35;
 

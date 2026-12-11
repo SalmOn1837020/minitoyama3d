@@ -20,6 +20,7 @@ import {
   type ToyamaDataset,
 } from './engine.ts';
 import { LiveTracker } from './liveTracker.ts';
+import { GTFS_RT_FEEDS, selectTripUpdateFeeds } from './rtFeeds.ts';
 import { getBasemapConfig, resolveLightingPhase } from '../map/lighting.ts';
 import { vehicleModelAltitude } from '../render/TramLayer.ts';
 import { classifyWmoCode } from '../render/WeatherOverlay.ts';
@@ -68,8 +69,8 @@ test('weekday morning rush (08:00 JST) renders all 4 Toyama vehicle types across
   assert.ok(vehicles.length >= 40, `Expected >= 40 vehicles statewide at 08:00, got ${vehicles.length}`);
 
   for (const v of vehicles) {
-    assert.ok(v.lat > 36.3 && v.lat < 37.1, `lat out of Toyama bounds: ${v.lat}`);
-    assert.ok(v.lng > 136.7 && v.lng < 137.8, `lng out of Toyama bounds: ${v.lng}`);
+    assert.ok(v.lat > 36.2 && v.lat < 37.1, `lat out of Toyama bounds: ${v.lat}`);
+    assert.ok(v.lng > 136.6 && v.lng < 137.9, `lng out of Toyama bounds: ${v.lng}`);
     assert.ok(v.bearing >= 0 && v.bearing < 360, `invalid bearing: ${v.bearing}`);
   }
 });
@@ -571,4 +572,64 @@ test('dataset includes Toyama OSM crossings and infrastructure zones with vehicl
   assert.equal(vehicleModelAltitude({ vehicleType: 'rail', altitudeMeters: 6 }, 0), 6.6);
   assert.equal(vehicleModelAltitude({ vehicleType: 'tram', altitudeMeters: 6 }, 2), 8.6);
   assert.equal(vehicleModelAltitude({ vehicleType: 'shinkansen', altitudeMeters: 8.5 }, 0), 8.5);
+});
+
+test('Toyama prefecture-wide GTFS feeds cover Kaetsuno and municipal community buses within Worker subrequest budget', () => {
+  assert.equal(GTFS_RT_FEEDS.length, 25);
+  const allActive = GTFS_RT_FEEDS.map((f) => ({ key: f.key, vehicleCount: 2 }));
+  const selectedTu = selectTripUpdateFeeds(allActive, 48 - GTFS_RT_FEEDS.length);
+  assert.ok(GTFS_RT_FEEDS.length + selectedTu.length <= 48, 'Total Worker subrequests must stay <= 48 (< 50 free-tier cap)');
+  assert.equal(selectedTu[0].key, 'tram');
+  assert.ok(selectedTu.some((f) => f.key === 'kaetsuno'));
+  assert.ok(selectedTu.some((f) => f.key === 'sekaiisan'));
+  assert.ok(selectedTu.some((f) => f.key === 'maidohaya'));
+
+  // Quiet evening: only active feeds fetch TripUpdates
+  const partialActive = GTFS_RT_FEEDS.map((f) => ({ key: f.key, vehicleCount: f.key === 'imizu' || f.key === 'kaetsuno' ? 1 : 0 }));
+  assert.deepEqual(selectTripUpdateFeeds(partialActive).map((f) => f.key), ['kaetsuno', 'imizu']);
+
+  // Verify dataset contains Kaetsuno and municipal community bus trips with hasRt enabled
+  const kaetsunoTrip = dataset.trips.find((t) => t.line === 'kaetsuno_bus');
+  const communityTrip = dataset.trips.find((t) => t.line === 'community_bus' && t.id.startsWith('imizu:'));
+  assert.ok(kaetsunoTrip, 'Expected Kaetsuno general bus trips in dataset');
+  assert.ok(communityTrip, 'Expected Imizu community bus trips in dataset');
+  for (const code of ['kaetsuno_bus', 'sekaiisan_bus', 'maidohaya_bus', 'community_bus']) {
+    assert.equal(lineByCode.get(code)?.hasRt, true, `Expected ${code} to have hasRt enabled`);
+  }
+
+  // Verify live GTFS-RT vehicle on Imizu community bus matches its static trip and snaps cleanly
+  const shape = dataset.shapes[communityTrip.shapeId];
+  const mid = shape.coords[Math.floor(shape.coords.length / 2)];
+  const t0 = Date.parse('2026-06-08T10:00:00+09:00');
+  const live = computeActiveVehicles({
+    dataset,
+    shapeIndex,
+    tripById,
+    lineByCode,
+    epochMs: t0,
+    rt: {
+      fetchedAt: t0,
+      feedTimestamp: Math.floor(t0 / 1000),
+      vehicles: [
+        {
+          id: 'imizu:v1',
+          feed: 'imizu',
+          tripId: communityTrip.id,
+          routeId: '',
+          vehicleId: 'v1',
+          label: 'きときと1号',
+          lng: mid[0],
+          lat: mid[1],
+          timestamp: Math.floor(t0 / 1000),
+        },
+      ],
+      tripUpdates: [],
+    },
+    liveMode: true,
+    visibleLines: new Set(['community_bus']),
+  });
+  const hit = live.find((v) => v.tripId === communityTrip.id);
+  assert.ok(hit, 'Expected live Imizu community bus vehicle to match static trip');
+  assert.equal(hit.source, 'live');
+  assert.equal(hit.line, 'community_bus');
 });
