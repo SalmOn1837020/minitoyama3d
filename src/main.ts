@@ -1,11 +1,15 @@
 import 'mapbox-gl/dist/mapbox-gl.css';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import mapboxgl from 'mapbox-gl';
 import {
   createToyamaMap,
   MapboxAuthorizationError,
-  type ToyamaMapHandle,
+  VIEW_PRESETS,
+  type MapDimension,
+  type ToyamaMap3DHandle,
   type ViewPresetKey,
 } from './map/createMap';
+import { createToyamaMap2D, type ToyamaMap2DHandle } from './map/createMap2d';
 import {
   DEFAULT_MAP_FOV,
   FollowCamera,
@@ -17,6 +21,7 @@ import { resolveLightingPhase, type LightingMode } from './map/lighting';
 import { PlateauLayer } from './render/PlateauLayer';
 import { PLATEAU_CITIES } from './render/plateauTiles';
 import { TramLayer } from './render/TramLayer';
+import { Vehicle2DLayer } from './render/Vehicle2DLayer';
 import {
   fetchToyamaWeather,
   WeatherOverlay,
@@ -173,6 +178,7 @@ async function boot(): Promise<void> {
   const btnChase = getEl<HTMLButtonElement>('btn-chase');
   const btnCloseDetail = getEl<HTMLButtonElement>('btn-close-detail');
 
+  const dimButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-dim]')];
   const modeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
   const viewButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-view]')];
   const lightButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-light]')];
@@ -229,15 +235,10 @@ async function boot(): Promise<void> {
     sheetSummaryEl.textContent = '地図を表示できません';
   }
 
-  const accessToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
-  if (!accessToken) {
-    showMapError(
-      'Mapbox の公開トークンが未設定です。VITE_MAPBOX_ACCESS_TOKEN を設定し、開発サーバーを再起動するか、アプリを再ビルドしてください。',
-    );
-    return;
-  }
+  const accessToken = (import.meta.env.VITE_MAPBOX_ACCESS_TOKEN ?? '').trim();
 
   const initial = parseShareState(window.location.search);
+  let activeDimension: MapDimension = accessToken ? initial.dimension : '2d';
   let liveMode = initial.liveMode;
   let activeView: ViewPresetKey = initial.view;
   let lightMode: LightingMode = initial.light;
@@ -249,6 +250,10 @@ async function boot(): Promise<void> {
   let delayedOnly = false;
   let simSpeed = 10;
   let liveWeather: LiveWeather | null = null;
+  let saved3dAngles = {
+    pitch: initial.camera?.pitch ?? VIEW_PRESETS[activeView].pitch,
+    bearing: initial.camera?.bearing ?? VIEW_PRESETS[activeView].bearing,
+  };
   const weatherOverlay = new WeatherOverlay(weatherCanvasEl);
 
   const dayStartMs = Date.parse('2026-06-08T00:00:00+09:00');
@@ -349,7 +354,8 @@ async function boot(): Promise<void> {
     lineListEl.appendChild(btn);
   }
 
-  const vehicleLayer = new TramLayer();
+  let vehicle3dLayer: TramLayer | null = null;
+  const vehicle2dLayer = new Vehicle2DLayer();
   const liveTracker = new LiveTracker();
   const followCam = new FollowCamera();
   let enteringFollow = false;
@@ -358,6 +364,21 @@ async function boot(): Promise<void> {
   let lastWheelMs = 0;
   let tripodControlsActive = false;
   let appliedFov = DEFAULT_MAP_FOV;
+  let switchingDimension = false;
+
+  type AnyMapHandle = ToyamaMap3DHandle | ToyamaMap2DHandle;
+  let mapHandle!: AnyMapHandle;
+  let plateauLayer: PlateauLayer | null = null;
+
+  function setSelectedVehicleOnLayers(id: string | null): void {
+    vehicle3dLayer?.setSelected(id);
+    vehicle2dLayer.setSelected(id);
+  }
+
+  function getSmoothedVehicleState(id: string): { lng: number; lat: number; bearing: number } | null {
+    if (activeDimension === '3d') return vehicle3dLayer?.getSmoothedState(id) ?? null;
+    return vehicle2dLayer.getSmoothedState(id);
+  }
 
   function openPanelForContext(): void {
     if (isMobile()) {
@@ -375,7 +396,7 @@ async function boot(): Promise<void> {
     followMode = 'none';
     enteringFollow = false;
     followCam.reset();
-    vehicleLayer.setSelected(null);
+    setSelectedVehicleOnLayers(null);
     detailEl.hidden = true;
     stationBoardEl.hidden = true;
     updateFollowUi();
@@ -387,7 +408,7 @@ async function boot(): Promise<void> {
     selectedStation = null;
     stationBoardEl.hidden = true;
     selectedId = vehicleId;
-    vehicleLayer.setSelected(vehicleId);
+    setSelectedVehicleOnLayers(vehicleId);
     openPanelForContext();
     renderDetail();
     updateFollowUi();
@@ -400,7 +421,7 @@ async function boot(): Promise<void> {
     followMode = 'none';
     enteringFollow = false;
     followCam.reset();
-    vehicleLayer.setSelected(null);
+    setSelectedVehicleOnLayers(null);
     detailEl.hidden = true;
     selectedStation = station;
     updateFollowUi();
@@ -419,54 +440,24 @@ async function boot(): Promise<void> {
     }
   }
 
-  let mapHandle: ToyamaMapHandle;
-  let plateauLayer: PlateauLayer;
-  try {
-    const initialTime = getJstParts(liveMode ? Date.now() : simEpochMs);
-    mapHandle = await createToyamaMap(
-      mapEl,
-      dataset,
-      {
-        accessToken,
-        onAuthorizationError: () => showMapError(MAPBOX_AUTH_MESSAGE),
-        view: activeView,
-        camera: initial.camera,
-        buildings3d: buildings3dEnabled,
-        mountains3d: mountains3dEnabled,
-        lightingPhase: resolveLightingPhase(lightMode, initialTime.secOfDay),
-      },
-      (point) => vehicleLayer.vehicleAt(point),
-      selectVehicle,
-      selectStation,
-      handleEmptyMapClick,
-    );
-    const loadedPlateauCities = new Set<string>();
-    plateauLayer = new PlateauLayer({
-      enabled: buildings3dEnabled,
-      onCityLoaded: (cityId) => {
-        loadedPlateauCities.add(cityId);
-        mapHandle.setPlateauClipBounds(
-          PLATEAU_CITIES.filter((c) => loadedPlateauCities.has(c.id)).map((c) => c.bounds),
-        );
-      },
-    });
-    mapHandle.map.addLayer(plateauLayer);
-    vehicleLayer.setRailDiagram(mapHandle.railDiagram);
-    mapHandle.map.addLayer(vehicleLayer);
-  } catch (error) {
-    showMapError(
-      error instanceof MapboxAuthorizationError
-        ? MAPBOX_AUTH_MESSAGE
-        : '地図を読み込めませんでした。ネットワーク接続とブラウザーの WebGL 2 対応を確認して、再読み込みしてください。',
-    );
-    return;
+  const activePointers = new Map<number, { x: number; y: number }>();
+  let prevPinchDist = 0;
+
+  function currentPinchDist(): number {
+    if (activePointers.size < 2) return 0;
+    const [a, b] = [...activePointers.values()];
+    return Math.hypot(b.x - a.x, b.y - a.y);
   }
 
   function setTripodMode(enabled: boolean): void {
-    if (tripodControlsActive === enabled) return;
-    tripodControlsActive = enabled;
+    const next = enabled && mapHandle?.dimension === '3d';
+    if (tripodControlsActive === next) return;
+    tripodControlsActive = next;
+    activePointers.clear();
+    prevPinchDist = 0;
+    if (!mapHandle || mapHandle.dimension !== '3d') return;
     const m = mapHandle.map;
-    if (enabled) {
+    if (next) {
       m.stop();
       m.dragPan.disable();
       m.dragRotate.disable();
@@ -500,89 +491,239 @@ async function boot(): Promise<void> {
     });
   }
 
-  // Tripod-mounted cabin camera gestures: 1-finger/left-drag pans & tilts in place, wheel/pinch/+/- zooms optical lens
-  const mapContainer = mapHandle.map.getCanvasContainer();
-  const activePointers = new Map<number, { x: number; y: number }>();
-  let prevPinchDist = 0;
+  function attachMapInteractions(handle: AnyMapHandle): void {
+    const mapContainer: HTMLElement = handle.map.getCanvasContainer();
 
-  function currentPinchDist(): number {
-    if (activePointers.size < 2) return 0;
-    const [a, b] = [...activePointers.values()];
-    return Math.hypot(b.x - a.x, b.y - a.y);
+    if (handle.dimension === '3d') {
+      // Tripod-mounted cabin camera gestures: 1-finger/left-drag pans & tilts in place, wheel/pinch/+/- zooms optical lens
+      mapContainer.addEventListener('pointerdown', (e) => {
+        if (!tripodControlsActive) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        prevPinchDist = currentPinchDist();
+        if (e.pointerType === 'mouse') handle.map.getCanvas().style.cursor = 'grabbing';
+        try {
+          mapContainer.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic pointer capture failures
+        }
+      });
+
+      mapContainer.addEventListener('pointermove', (e) => {
+        if (!tripodControlsActive) return;
+        const prev = activePointers.get(e.pointerId);
+        if (!prev) return;
+        const dx = e.clientX - prev.x;
+        const dy = e.clientY - prev.y;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size >= 2) {
+          const dist = currentPinchDist();
+          if (prevPinchDist > 12 && dist > 12) {
+            followCam.zoomFovByFactor(prevPinchDist / dist);
+            updateFollowUi();
+          }
+          prevPinchDist = dist;
+        } else if (dx !== 0 || dy !== 0) {
+          followCam.panTiltByPixels(dx, dy);
+          updateFollowUi();
+        }
+      });
+
+      const endTripodPointer = (e: PointerEvent): void => {
+        if (!activePointers.delete(e.pointerId)) return;
+        prevPinchDist = currentPinchDist();
+        if (activePointers.size === 0 && tripodControlsActive) {
+          handle.map.getCanvas().style.cursor = 'grab';
+        }
+      };
+      mapContainer.addEventListener('pointerup', endTripodPointer);
+      mapContainer.addEventListener('pointercancel', endTripodPointer);
+
+      mapContainer.addEventListener('dblclick', (e) => {
+        if (!tripodControlsActive) return;
+        e.preventDefault();
+        followCam.toggleTelephoto();
+        updateFollowUi();
+      });
+    }
+
+    mapContainer.addEventListener(
+      'wheel',
+      (e) => {
+        if (tripodControlsActive && handle.dimension === '3d') {
+          e.preventDefault();
+          const delta = e.deltaMode === 1 ? e.deltaY * 24 : e.deltaY;
+          const factor = Math.exp(Math.max(-240, Math.min(240, delta)) * 0.0018);
+          followCam.zoomFovByFactor(factor);
+          updateFollowUi();
+        } else {
+          lastWheelMs = performance.now();
+        }
+      },
+      { passive: false },
+    );
+
+    // Overhead follow gesture coexistence (wheel / pinch / +/- zoom stays native)
+    const onZoomStart = (e: { originalEvent?: unknown }): void => {
+      if (applyingFollowCam || tripodControlsActive) return;
+      if (enteringFollow && !e.originalEvent) return;
+      enteringFollow = false;
+      userZooming = true;
+    };
+    const onZoomEnd = (): void => {
+      if (!userZooming) return;
+      userZooming = false;
+      syncOverheadCamFromMap();
+    };
+    const onMoveEnd = (): void => {
+      if (!enteringFollow) return;
+      enteringFollow = false;
+      syncOverheadCamFromMap();
+    };
+    // Cancel overhead follow on deliberate manual map pan (tripod mode stays bolted to the train)
+    const onDragStart = (e: { originalEvent?: unknown }): void => {
+      if (followMode !== 'overhead') return;
+      const orig = e.originalEvent;
+      if (typeof TouchEvent !== 'undefined' && orig instanceof TouchEvent && orig.touches.length > 1) return;
+      if (orig instanceof MouseEvent && orig.button !== 0) return;
+      if (userZooming) return;
+      followMode = 'none';
+      enteringFollow = false;
+      followCam.reset();
+      updateFollowUi();
+      showToast('手動操作のため追尾を解除しました');
+    };
+
+    if (handle.dimension === '3d') {
+      handle.map.on('zoomstart', onZoomStart);
+      handle.map.on('zoomend', onZoomEnd);
+      handle.map.on('moveend', onMoveEnd);
+      handle.map.on('dragstart', onDragStart);
+    } else {
+      handle.map.on('zoomstart', onZoomStart);
+      handle.map.on('zoomend', onZoomEnd);
+      handle.map.on('moveend', onMoveEnd);
+      handle.map.on('dragstart', onDragStart);
+    }
   }
 
-  mapContainer.addEventListener('pointerdown', (e) => {
-    if (!tripodControlsActive) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    prevPinchDist = currentPinchDist();
-    if (e.pointerType === 'mouse') mapHandle.map.getCanvas().style.cursor = 'grabbing';
-    try {
-      mapContainer.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore synthetic pointer capture failures
+  async function mountMap(
+    dim: MapDimension,
+    camera?: { lng: number; lat: number; zoom: number; pitch: number; bearing: number },
+  ): Promise<AnyMapHandle> {
+    const currentTime = getJstParts(liveMode ? Date.now() : simEpochMs);
+    const phase = resolveLightingPhase(lightMode, currentTime.secOfDay);
+
+    if (dim === '3d') {
+      const next3dLayer = new TramLayer();
+      next3dLayer.setSelected(selectedId);
+      const handle3d = await createToyamaMap(
+        mapEl,
+        dataset,
+        {
+          accessToken,
+          onAuthorizationError: () => {
+            void switchMapDimension('2d', 'Mapbox の認証に失敗したため 2Dマップ（OpenFreeMap）に切り替えました');
+          },
+          view: activeView,
+          camera,
+          buildings3d: buildings3dEnabled,
+          mountains3d: mountains3dEnabled,
+          signalsEnabled,
+          trafficEnabled,
+          visibleLines,
+          lightingPhase: phase,
+        },
+        (point) => next3dLayer.vehicleAt(point),
+        selectVehicle,
+        selectStation,
+        handleEmptyMapClick,
+      );
+      const loadedPlateauCities = new Set<string>();
+      const nextPlateau = new PlateauLayer({
+        enabled: buildings3dEnabled,
+        onCityLoaded: (cityId) => {
+          loadedPlateauCities.add(cityId);
+          handle3d.setPlateauClipBounds(
+            PLATEAU_CITIES.filter((c) => loadedPlateauCities.has(c.id)).map((c) => c.bounds),
+          );
+        },
+      });
+      handle3d.map.addLayer(nextPlateau);
+      next3dLayer.setRailDiagram(handle3d.railDiagram);
+      handle3d.map.addLayer(next3dLayer);
+      plateauLayer = nextPlateau;
+      vehicle3dLayer = next3dLayer;
+      appliedFov = DEFAULT_MAP_FOV;
+      attachMapInteractions(handle3d);
+      return handle3d;
     }
-  });
 
-  mapContainer.addEventListener('pointermove', (e) => {
-    if (!tripodControlsActive) return;
-    const prev = activePointers.get(e.pointerId);
-    if (!prev) return;
-    const dx = e.clientX - prev.x;
-    const dy = e.clientY - prev.y;
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const handle2d = await createToyamaMap2D(
+      mapEl,
+      dataset,
+      {
+        view: activeView,
+        camera: camera ? { lng: camera.lng, lat: camera.lat, zoom: camera.zoom } : undefined,
+        signalsEnabled,
+        visibleLines,
+        lightingPhase: phase,
+      },
+      (point) => vehicle2dLayer.vehicleAt(point),
+      selectVehicle,
+      selectStation,
+      handleEmptyMapClick,
+    );
+    vehicle2dLayer.setSelected(selectedId);
+    vehicle2dLayer.setNight(phase === 'night');
+    vehicle2dLayer.attach(handle2d.map, handle2d.railDiagram);
+    attachMapInteractions(handle2d);
+    return handle2d;
+  }
 
-    if (activePointers.size >= 2) {
-      const dist = currentPinchDist();
-      if (prevPinchDist > 12 && dist > 12) {
-        followCam.zoomFovByFactor(prevPinchDist / dist);
-        updateFollowUi();
+  for (const btn of [btnBuildings, btnMountains, btnTraffic]) {
+    btn.disabled = activeDimension === '2d';
+    btn.title = activeDimension === '2d' ? '3Dモード専用の設定です' : '';
+  }
+  for (const btn of dimButtons) {
+    const match = btn.dataset.dim === activeDimension;
+    btn.classList.toggle('is-active', match);
+    btn.setAttribute('aria-pressed', String(match));
+  }
+
+  try {
+    mapHandle = await mountMap(activeDimension, initial.camera);
+  } catch (error) {
+    if (activeDimension === '3d') {
+      try {
+        activeDimension = '2d';
+        mapEl.innerHTML = '';
+        mapHandle = await mountMap('2d', initial.camera);
+        showToast(
+          error instanceof MapboxAuthorizationError
+            ? 'Mapbox の認証に失敗したため 2Dマップ（OpenFreeMap）で表示しています'
+            : '3D地図の初期化に失敗したため 2Dマップ（OpenFreeMap）で表示しています',
+        );
+      } catch {
+        showMapError(
+          error instanceof MapboxAuthorizationError
+            ? MAPBOX_AUTH_MESSAGE
+            : '地図を読み込めませんでした。ネットワーク接続を確認して、再読み込みしてください。',
+        );
+        return;
       }
-      prevPinchDist = dist;
-    } else if (dx !== 0 || dy !== 0) {
-      followCam.panTiltByPixels(dx, dy);
-      updateFollowUi();
+    } else {
+      showMapError('2D地図（OpenFreeMap）を読み込めませんでした。ネットワーク接続を確認して再読み込みしてください。');
+      return;
     }
-  });
-
-  const endTripodPointer = (e: PointerEvent): void => {
-    if (!activePointers.delete(e.pointerId)) return;
-    prevPinchDist = currentPinchDist();
-    if (activePointers.size === 0 && tripodControlsActive) {
-      mapHandle.map.getCanvas().style.cursor = 'grab';
-    }
-  };
-  mapContainer.addEventListener('pointerup', endTripodPointer);
-  mapContainer.addEventListener('pointercancel', endTripodPointer);
-
-  mapContainer.addEventListener(
-    'wheel',
-    (e) => {
-      if (tripodControlsActive) {
-        e.preventDefault();
-        const delta = e.deltaMode === 1 ? e.deltaY * 24 : e.deltaY;
-        const factor = Math.exp(Math.max(-240, Math.min(240, delta)) * 0.0018);
-        followCam.zoomFovByFactor(factor);
-        updateFollowUi();
-      } else {
-        lastWheelMs = performance.now();
-      }
-    },
-    { passive: false },
-  );
-
-  mapContainer.addEventListener('dblclick', (e) => {
-    if (!tripodControlsActive) return;
-    e.preventDefault();
-    followCam.toggleTelephoto();
-    updateFollowUi();
-  });
+  }
 
   // Route Mapbox NavigationControl +/- and compass buttons to tripod optical zoom & front-reset in Window View
   mapEl.addEventListener(
     'click',
     (e) => {
-      if (!tripodControlsActive) return;
+      if (!tripodControlsActive || mapHandle.dimension !== '3d') return;
       const target = e.target as HTMLElement | null;
       const btn = target?.closest('button');
       if (!btn) return;
@@ -607,41 +748,10 @@ async function boot(): Promise<void> {
     { capture: true },
   );
 
-  // Overhead follow gesture coexistence (wheel / pinch / +/- zoom stays native)
-  mapHandle.map.on('zoomstart', (e) => {
-    if (applyingFollowCam || tripodControlsActive) return;
-    if (enteringFollow && !e.originalEvent) return;
-    enteringFollow = false;
-    userZooming = true;
-  });
-  mapHandle.map.on('zoomend', () => {
-    if (!userZooming) return;
-    userZooming = false;
-    syncOverheadCamFromMap();
-  });
-  mapHandle.map.on('moveend', () => {
-    if (!enteringFollow) return;
-    enteringFollow = false;
-    syncOverheadCamFromMap();
-  });
-
-  // Cancel overhead follow on deliberate manual map pan (tripod mode stays bolted to the train)
-  mapHandle.map.on('dragstart', (e) => {
-    if (followMode !== 'overhead') return;
-    const orig = e.originalEvent;
-    if (typeof TouchEvent !== 'undefined' && orig instanceof TouchEvent && orig.touches.length > 1) return;
-    if (orig instanceof MouseEvent && orig.button !== 0) return;
-    if (userZooming) return;
-    followMode = 'none';
-    enteringFollow = false;
-    followCam.reset();
-    updateFollowUi();
-    showToast('手動操作のため追尾を解除しました');
-  });
-
   function buildCurrentShareUrl(includeCamera: boolean): string {
     const c = mapHandle.map.getCenter();
     return buildShareUrl(window.location.href, {
+      dimension: activeDimension,
       liveMode,
       view: activeView,
       light: lightMode,
@@ -654,8 +764,8 @@ async function boot(): Promise<void> {
             lng: c.lng,
             lat: c.lat,
             zoom: mapHandle.map.getZoom(),
-            pitch: mapHandle.map.getPitch(),
-            bearing: mapHandle.map.getBearing(),
+            pitch: activeDimension === '3d' ? mapHandle.map.getPitch() : 0,
+            bearing: activeDimension === '3d' ? mapHandle.map.getBearing() : 0,
           }
         : undefined,
     });
@@ -663,6 +773,94 @@ async function boot(): Promise<void> {
 
   function syncUrl(): void {
     window.history.replaceState({}, '', buildCurrentShareUrl(false));
+  }
+
+  function updateDimensionUi(): void {
+    const is2d = activeDimension === '2d';
+    for (const btn of dimButtons) {
+      const match = btn.dataset.dim === activeDimension;
+      btn.classList.toggle('is-active', match);
+      btn.setAttribute('aria-pressed', String(match));
+    }
+    for (const btn of [btnBuildings, btnMountains, btnTraffic]) {
+      btn.disabled = is2d;
+      btn.title = is2d ? '3Dモード専用の設定です' : '';
+    }
+  }
+
+  async function switchMapDimension(nextDim: MapDimension, customToast?: string): Promise<boolean> {
+    if (switchingDimension) return false;
+    if (nextDim === activeDimension) return true;
+    if (nextDim === '3d' && !accessToken) {
+      updateDimensionUi();
+      showToast('3D表示には Mapbox 公開トークン（VITE_MAPBOX_ACCESS_TOKEN）の設定が必要です');
+      return false;
+    }
+
+    switchingDimension = true;
+    const prevDim = activeDimension;
+    const prevCenter = mapHandle.map.getCenter();
+    const prevZoom = mapHandle.map.getZoom();
+    if (prevDim === '3d') {
+      saved3dAngles =
+        followMode === 'chase'
+          ? { pitch: VIEW_PRESETS[activeView].pitch, bearing: VIEW_PRESETS[activeView].bearing }
+          : { pitch: mapHandle.map.getPitch(), bearing: mapHandle.map.getBearing() };
+    }
+    if (nextDim === '2d' && followMode === 'chase') {
+      followMode = selectedId ? 'overhead' : 'none';
+      enteringFollow = false;
+      followCam.reset();
+    }
+
+    setTripodMode(false);
+    vehicle2dLayer.detach();
+    plateauLayer = null;
+    vehicle3dLayer = null;
+    mapHandle.destroy();
+    mapEl.innerHTML = '';
+
+    activeDimension = nextDim;
+    updateDimensionUi();
+
+    const targetCam = {
+      lng: prevCenter.lng,
+      lat: prevCenter.lat,
+      zoom: prevZoom,
+      pitch: nextDim === '3d' ? saved3dAngles.pitch : 0,
+      bearing: nextDim === '3d' ? saved3dAngles.bearing : 0,
+    };
+
+    try {
+      mapHandle = await mountMap(nextDim, targetCam);
+      updateFollowUi();
+      syncUrl();
+      showToast(
+        customToast ??
+          (nextDim === '2d' ? '2Dマップ（OpenFreeMap）に切り替えました' : '3Dマップ（Mapbox）に切り替えました'),
+      );
+      return true;
+    } catch (err) {
+      const fallbackDim: MapDimension = nextDim === '3d' ? '2d' : prevDim;
+      activeDimension = fallbackDim;
+      updateDimensionUi();
+      mapEl.innerHTML = '';
+      try {
+        mapHandle = await mountMap(fallbackDim, targetCam);
+      } catch {
+        showMapError('地図の再読み込みに失敗しました。ページを再読み込みしてください。');
+      }
+      updateFollowUi();
+      syncUrl();
+      showToast(
+        err instanceof MapboxAuthorizationError
+          ? MAPBOX_AUTH_MESSAGE
+          : `${nextDim.toUpperCase()}マップへの切り替えに失敗しました`,
+      );
+      return false;
+    } finally {
+      switchingDimension = false;
+    }
   }
 
   function updateModeUi(): void {
@@ -703,7 +901,14 @@ async function boot(): Promise<void> {
   }
 
   function updateLightButtons(): void {
-    for (const btn of lightButtons) {
+    for (const btn of dimButtons) {
+    btn.addEventListener('click', () => {
+      const nextDim = btn.dataset.dim as MapDimension;
+      void switchMapDimension(nextDim);
+    });
+  }
+
+  for (const btn of lightButtons) {
       const match = btn.dataset.light === lightMode;
       btn.classList.toggle('is-active', match);
       btn.setAttribute('aria-pressed', String(match));
@@ -744,7 +949,7 @@ async function boot(): Promise<void> {
       panelOpenBeforeChase = null;
       updatePanelUi();
     }
-    vehicleLayer.setChaseMode(isChase);
+    vehicle3dLayer?.setChaseMode(isChase);
     mapHandle.setChaseMode(isChase);
     setTripodMode(isChase);
     btnFollow.classList.toggle('is-active', followMode === 'overhead');
@@ -786,7 +991,7 @@ async function boot(): Promise<void> {
           return { name: st.name, eta: formatHm(st.arrSec), lng, lat, isNext: idx === 0 };
         });
         mapHandle.setChaseStops(chaseStops);
-        vehicleLayer.setChaseStops(chaseStops);
+        vehicle3dLayer?.setChaseStops(chaseStops);
         const activeSeat = followCam.getActiveSeat();
         for (const btn of seatButtons) {
           const match = btn.dataset.seat === activeSeat;
@@ -809,14 +1014,14 @@ async function boot(): Promise<void> {
         btnFollowStop.textContent = '解除';
         chaseHudEl.hidden = true;
         mapHandle.setChaseStops([]);
-        vehicleLayer.setChaseStops([]);
+        vehicle3dLayer?.setChaseStops([]);
       }
       followBarEl.hidden = false;
     } else {
       chaseHudEl.hidden = true;
       followBarEl.hidden = true;
       mapHandle.setChaseStops([]);
-      vehicleLayer.setChaseStops([]);
+      vehicle3dLayer?.setChaseStops([]);
     }
   }
 
@@ -1166,6 +1371,13 @@ async function boot(): Promise<void> {
     });
   }
 
+  for (const btn of dimButtons) {
+    btn.addEventListener('click', () => {
+      const nextDim = btn.dataset.dim as MapDimension;
+      void switchMapDimension(nextDim);
+    });
+  }
+
   for (const btn of lightButtons) {
     btn.addEventListener('click', () => {
       lightMode = btn.dataset.light as LightingMode;
@@ -1179,7 +1391,7 @@ async function boot(): Promise<void> {
     btnBuildings.classList.toggle('is-active', buildings3dEnabled);
     btnBuildings.setAttribute('aria-pressed', String(buildings3dEnabled));
     mapHandle.setBuildings3dEnabled(buildings3dEnabled);
-    plateauLayer.setEnabled(buildings3dEnabled);
+    plateauLayer?.setEnabled(buildings3dEnabled);
     syncUrl();
   });
 
@@ -1279,8 +1491,17 @@ async function boot(): Promise<void> {
     showToast('すべての路線を表示しました');
   });
 
-  function startFollow(mode: Exclude<FollowMode, 'none'>): void {
+  async function startFollow(mode: Exclude<FollowMode, 'none'>): Promise<void> {
     if (!selectedId) return;
+    if (mode === 'chase' && activeDimension === '2d') {
+      if (!accessToken) {
+        showToast('車窓ビュー（3D）には Mapbox 公開トークン（VITE_MAPBOX_ACCESS_TOKEN）の設定が必要です');
+        return;
+      }
+      const switched = await switchMapDimension('3d');
+      if (!switched) return;
+      followMode = 'none';
+    }
     followMode = followMode === mode ? 'none' : mode;
     followCam.reset();
     enteringFollow = false;
@@ -1289,9 +1510,9 @@ async function boot(): Promise<void> {
       showToast('追尾を解除しました');
       return;
     }
-    const s = vehicleLayer.getSmoothedState(selectedId);
+    const s = getSmoothedVehicleState(selectedId);
     const activeVehicle = displayedVehicles.find((v) => v.id === selectedId);
-    if (followMode === 'chase') {
+    if (followMode === 'chase' && mapHandle.dimension === '3d') {
       const free = mapHandle.map.getFreeCameraOptions();
       const pos = free.position;
       const ll = pos ? pos.toLngLat() : mapHandle.map.getCenter();
@@ -1314,20 +1535,34 @@ async function boot(): Promise<void> {
     } else {
       if (s) {
         enteringFollow = true;
-        mapHandle.map.flyTo({
-          center: [s.lng, s.lat],
-          zoom: 14.8,
-          pitch: 48,
-          duration: 600,
-        });
+        if (mapHandle.dimension === '3d') {
+          mapHandle.map.flyTo({
+            center: [s.lng, s.lat],
+            zoom: 14.8,
+            pitch: 48,
+            duration: 600,
+          });
+        } else {
+          mapHandle.map.flyTo({
+            center: [s.lng, s.lat],
+            zoom: Math.max(mapHandle.map.getZoom(), 14.4),
+            pitch: 0,
+            bearing: 0,
+            duration: 600,
+          });
+        }
       }
       showToast('俯瞰追尾を開始しました');
     }
     if (isMobile()) setSheetState('peek');
   }
 
-  btnFollow.addEventListener('click', () => startFollow('overhead'));
-  btnChase.addEventListener('click', () => startFollow('chase'));
+  btnFollow.addEventListener('click', () => {
+    void startFollow('overhead');
+  });
+  btnChase.addEventListener('click', () => {
+    void startFollow('chase');
+  });
 
   for (const btn of seatButtons) {
     btn.addEventListener('click', () => {
@@ -1346,8 +1581,8 @@ async function boot(): Promise<void> {
   });
 
   btnFollowSwitch.addEventListener('click', () => {
-    if (followMode === 'chase') startFollow('overhead');
-    else startFollow('chase');
+    if (followMode === 'chase') void startFollow('overhead');
+    else void startFollow('chase');
   });
 
   btnFollowStop.addEventListener('click', () => {
@@ -1434,6 +1669,7 @@ async function boot(): Promise<void> {
   btnMountains.setAttribute('aria-pressed', String(mountains3dEnabled));
   setSheetState('peek');
   updatePanelUi();
+  updateDimensionUi();
   updateModeUi();
   updateViewButtons();
   updateLightButtons();
@@ -1488,22 +1724,35 @@ async function boot(): Promise<void> {
     weatherOverlay.setState(resolvedWeather, phase === 'night');
     weatherOverlay.tick(dtSec);
 
-    plateauLayer.setLighting(phase, parts.secOfDay);
-    vehicleLayer.setLighting(phase, parts.secOfDay);
-    vehicleLayer.setVehicles(displayedVehicles);
-    mapHandle.setLighting(phase);
     document.documentElement.dataset.theme = phase === 'night' ? 'night' : 'platform';
-    mapHandle.map.triggerRepaint();
+
+    if (switchingDimension) {
+      requestAnimationFrame(frame);
+      return;
+    }
+
+    if (mapHandle.dimension === '3d') {
+      plateauLayer?.setLighting(phase, parts.secOfDay);
+      vehicle3dLayer?.setLighting(phase, parts.secOfDay);
+      vehicle3dLayer?.setVehicles(displayedVehicles);
+      mapHandle.setLighting(phase);
+      mapHandle.map.triggerRepaint();
+    } else {
+      vehicle2dLayer.setNight(phase === 'night');
+      vehicle2dLayer.setVehicles(displayedVehicles);
+      vehicle2dLayer.tick(dtSec);
+      mapHandle.setLighting(phase);
+    }
 
     const pauseOverhead =
       followMode === 'overhead' && (enteringFollow || userZooming || nowMs - lastWheelMs < 220);
 
     if (followMode !== 'none' && selectedId && !pauseOverhead) {
-      const s = vehicleLayer.getSmoothedState(selectedId);
+      const s = getSmoothedVehicleState(selectedId);
       if (s) {
         const activeVehicle = displayedVehicles.find((v) => v.id === selectedId);
         const groundElev =
-          followMode === 'chase'
+          followMode === 'chase' && mapHandle.dimension === '3d'
             ? (mapHandle.map.queryTerrainElevation([s.lng, s.lat], { exaggerated: true }) ?? 0)
             : 0;
         const nextCam = followCam.step({
@@ -1517,7 +1766,7 @@ async function boot(): Promise<void> {
         });
         applyingFollowCam = true;
         try {
-          if (nextCam.kind === 'first-person') {
+          if (nextCam.kind === 'first-person' && mapHandle.dimension === '3d') {
             if (Math.abs(nextCam.fov - appliedFov) > 0.05) {
               mapHandle.map.setVerticalFieldOfView(nextCam.fov);
               appliedFov = nextCam.fov;
@@ -1526,8 +1775,12 @@ async function boot(): Promise<void> {
             free.position = mapboxgl.MercatorCoordinate.fromLngLat(nextCam.position, nextCam.altitudeMeters);
             free.setPitchBearing(nextCam.pitch, nextCam.bearing);
             mapHandle.map.setFreeCameraOptions(free);
-          } else {
-            mapHandle.map.jumpTo({ center: nextCam.center });
+          } else if (nextCam.kind === 'overhead') {
+            if (mapHandle.dimension === '3d') {
+              mapHandle.map.jumpTo({ center: nextCam.center });
+            } else {
+              mapHandle.map.jumpTo({ center: nextCam.center });
+            }
           }
         } finally {
           applyingFollowCam = false;

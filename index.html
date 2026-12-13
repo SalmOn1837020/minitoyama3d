@@ -42,6 +42,15 @@
             </button>
           </div>
 
+          <div class="seg-group" role="group" aria-label="3D・2Dマップ切替">
+            <button type="button" data-dim="3d" class="seg-btn is-active" aria-pressed="true">
+              3D
+            </button>
+            <button type="button" data-dim="2d" class="seg-btn" aria-pressed="false">
+              2D
+            </button>
+          </div>
+
           <div class="seg-group" role="group" aria-label="カメラ視点">
             <button type="button" data-view="prefecture" class="seg-btn" aria-pressed="false">
               富山全域
@@ -340,7 +349,7 @@
 
       <footer class="map-credits" aria-label="データ出典">
         <span>交通 富山地鉄・万葉線・加越能・県内市町村バス GTFS (CC0)</span>
-        <span>地図・建物 Mapbox</span>
+        <span>地図 3D: Mapbox / 2D: <a href="https://openfreemap.org/">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a></span>
         <span>3D都市モデル（高岡・射水） <a href="https://www.mlit.go.jp/plateau/">国土交通省 Project PLATEAU</a></span>
         <span>標高 AWS Terrain Tiles（平野平坦化加工）</span>
         <span>軌道・バス経路・信号/踏切・道路属性 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
@@ -360,6 +369,18 @@
           <button type="button" id="btn-close-settings" class="icon-btn" aria-label="表示設定を閉じる">
             閉じる
           </button>
+        </div>
+
+        <div class="popover-group">
+          <span class="popover-label">マップモード</span>
+          <div class="choice-grid choice-grid-2" role="group" aria-label="3Dと2Dマップの切替">
+            <button type="button" data-dim="3d" class="choice-btn is-active" aria-pressed="true">
+              3D (Mapbox)
+            </button>
+            <button type="button" data-dim="2d" class="choice-btn" aria-pressed="false">
+              2D (OpenFreeMap)
+            </button>
+          </div>
         </div>
 
         <div class="popover-group">
