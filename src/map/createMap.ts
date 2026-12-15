@@ -39,7 +39,10 @@ export interface ChaseStopMarker {
   isNext: boolean;
 }
 
-export interface ToyamaMapHandle {
+export type MapDimension = '3d' | '2d';
+
+export interface ToyamaMap3DHandle {
+  readonly dimension: '3d';
   railDiagram: RailDiagram;
   map: mapboxgl.Map;
   setBuildings3dEnabled(enabled: boolean): void;
@@ -54,7 +57,10 @@ export interface ToyamaMapHandle {
   setLineFilter(visibleLines: Set<string>): void;
   flyToPreset(key: ViewPresetKey): void;
   flyToPoint(lng: number, lat: number, zoom?: number): void;
+  destroy(): void;
 }
+
+export type ToyamaMapHandle = ToyamaMap3DHandle;
 
 export interface InitialMapOptions {
   accessToken: string;
@@ -64,6 +70,9 @@ export interface InitialMapOptions {
   camera?: { lng: number; lat: number; zoom: number; pitch: number; bearing: number };
   buildings3d?: boolean;
   mountains3d?: boolean;
+  signalsEnabled?: boolean;
+  trafficEnabled?: boolean;
+  visibleLines?: Set<string>;
 }
 
 export async function createToyamaMap(
@@ -479,7 +488,24 @@ export async function createToyamaMap(
 
     let currentPhase = phase;
     applyMapLighting(map, phase);
+    if (options.signalsEnabled === false) {
+      for (const id of signalLayerIds) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+      }
+    }
+    if (options.trafficEnabled) {
+      setTrafficLayerEnabled(map, true);
+    }
+    if (options.visibleLines) {
+      setVisibleLines(options.visibleLines);
+      const expr: mapboxgl.FilterSpecification = ['in', ['get', 'line'], ['literal', [...options.visibleLines]]];
+      map.setFilter('rail-tracks-casing', expr);
+      map.setFilter('rail-tracks-line', expr);
+      map.setFilter('bus-routes-line', expr);
+      map.setFilter('flight-routes-line', expr);
+    }
     return {
+      dimension: '3d',
       map,
       railDiagram: diagram,
       setBuildings3dEnabled(enabled) {
@@ -578,6 +604,9 @@ export async function createToyamaMap(
       },
       flyToPoint(lng: number, lat: number, zoom = 14.8) {
         map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom), duration: 800 });
+      },
+      destroy() {
+        map.remove();
       },
     };
   } catch (error) {

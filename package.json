@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "mapbox-gl": "^3.36.1",
+    "maplibre-gl": "^6.22.0",
     "pbf": "^4.0.1",
     "three": "^0.175.0"
   },
