@@ -1,12 +1,18 @@
-import type mapboxgl from 'mapbox-gl';
 import type { Feature, FeatureCollection, LineString, Point } from 'geojson';
 import type { ToyamaDataset, TransitStation } from '../transit/engine';
 import { RailDiagram, type Coordinate } from './railDiagram.ts';
 
+export interface DiagramMapAdapter {
+  getZoom(): number;
+  addSource(id: string, source: { type: 'geojson'; data: FeatureCollection; tolerance?: number }): void;
+  getSource(id: string): unknown;
+  on(type: 'zoom', listener: () => void): unknown;
+}
+
 const MAJOR_RAIL_STATIONS = new Set(['富山', '高岡', '新高岡', '魚津', '黒部宇奈月温泉']);
 
 /** 駅・車両・軌道が同じ縮尺の線形を使えるように、表示座標をまとめて更新する。 */
-export function addRailDiagramSources(map: mapboxgl.Map, dataset: ToyamaDataset) {
+export function addRailDiagramSources(map: DiagramMapAdapter, dataset: ToyamaDataset) {
   const lines = dataset.lines.filter((line) => ['rail', 'shinkansen', 'tram'].includes(line.vehicleType));
   const tracks = Object.fromEntries(lines.map((line) => [line.code, dataset.lineTracks[line.code] ?? []]));
   const diagram = new RailDiagram(tracks);
@@ -62,9 +68,13 @@ export function addRailDiagramSources(map: mapboxgl.Map, dataset: ToyamaDataset)
   diagram.setZoom(map.getZoom());
   map.addSource('rail-tracks', { type: 'geojson', data: railData(), tolerance: 0 });
   map.addSource('transit-stations', { type: 'geojson', data: stationData() });
+  function setGeoJsonSourceData(id: string, data: FeatureCollection): void {
+    const src = map.getSource(id) as { setData?: (d: FeatureCollection) => void } | undefined;
+    src?.setData?.(data);
+  }
   function refreshSources(): void {
-    map.getSource<mapboxgl.GeoJSONSource>('rail-tracks')?.setData(railData());
-    map.getSource<mapboxgl.GeoJSONSource>('transit-stations')?.setData(stationData());
+    setGeoJsonSourceData('rail-tracks', railData());
+    setGeoJsonSourceData('transit-stations', stationData());
   }
   map.on('zoom', () => {
     if (diagram.setZoom(map.getZoom())) refreshSources();

@@ -1,5 +1,5 @@
 import type { LightingMode } from '../map/lighting.ts';
-import type { ViewPresetKey } from '../map/createMap.ts';
+import type { MapDimension, ViewPresetKey } from '../map/createMap.ts';
 import type { WeatherMode } from '../render/WeatherOverlay.ts';
 
 export interface CameraState {
@@ -11,6 +11,7 @@ export interface CameraState {
 }
 
 export interface ParsedShareState {
+  dimension: MapDimension;
   liveMode: boolean;
   view: ViewPresetKey;
   light: LightingMode;
@@ -54,7 +55,11 @@ export function parseShareState(search: string): ParsedShareState {
       ? { lng, lat, zoom, pitch: pitch ?? 56, bearing: bearing ?? 0 }
       : undefined;
 
+  const dimRaw = p.get('dim');
+  const dimension: MapDimension = dimRaw === '2d' ? '2d' : '3d';
+
   return {
+    dimension,
     liveMode: p.get('mode') !== 'rush',
     view,
     light,
@@ -66,9 +71,14 @@ export function parseShareState(search: string): ParsedShareState {
   };
 }
 
-export function buildShareUrl(baseHref: string, state: ParsedShareState): string {
+export type ShareStateInput = Omit<ParsedShareState, 'dimension'> & {
+  dimension?: MapDimension;
+};
+
+export function buildShareUrl(baseHref: string, state: ShareStateInput): string {
   const u = new URL(baseHref);
   u.search = '';
+  if (state.dimension === '2d') u.searchParams.set('dim', '2d');
   u.searchParams.set('mode', state.liveMode ? 'live' : 'rush');
   u.searchParams.set('view', state.view);
   u.searchParams.set('light', state.light);

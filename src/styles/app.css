@@ -323,8 +323,11 @@ body {
 .seg-btn:disabled,
 .action-btn:disabled,
 .plate-btn:disabled,
-.primary-btn:disabled {
-  opacity: 0.45;
+.primary-btn:disabled,
+.secondary-btn:disabled,
+.choice-btn:disabled,
+.toggle-btn:disabled {
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
@@ -346,6 +349,14 @@ body {
   height: 100%;
 }
 
+.vehicle-2d-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .weather-canvas {
   position: absolute;
   inset: 0;
@@ -359,7 +370,8 @@ body {
   pointer-events: auto;
 }
 
-.station-name-popup .mapboxgl-popup-content {
+.station-name-popup .mapboxgl-popup-content,
+.station-name-popup .maplibregl-popup-content {
   padding: 0;
   border: var(--rule-bar) solid var(--color-ink);
   border-radius: var(--radius-card);
@@ -367,7 +379,8 @@ body {
   color: var(--color-ink);
 }
 
-.station-name-popup .mapboxgl-popup-tip {
+.station-name-popup .mapboxgl-popup-tip,
+.station-name-popup .maplibregl-popup-tip {
   display: none;
 }
 
@@ -1362,35 +1375,43 @@ body {
     overflow-y: auto;
   }
 
-  /* Keep Mapbox logo & attribution visible above the peek sheet (and at top when expanded) so the bottom sheet sits flush */
+  /* Keep Mapbox / MapLibre logo & attribution visible above the peek sheet (and at top when expanded) so the bottom sheet sits flush */
   .stage .mapboxgl-ctrl-bottom-left,
-  .stage .mapboxgl-ctrl-bottom-right {
+  .stage .mapboxgl-ctrl-bottom-right,
+  .stage .maplibregl-ctrl-bottom-left,
+  .stage .maplibregl-ctrl-bottom-right {
     bottom: 110px;
   }
 
   .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-bottom-left,
-  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-bottom-right {
+  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-bottom-right,
+  .stage:has(.ops-panel:not([data-sheet="peek"])) .maplibregl-ctrl-bottom-left,
+  .stage:has(.ops-panel:not([data-sheet="peek"])) .maplibregl-ctrl-bottom-right {
     top: var(--space-xs);
     bottom: auto;
   }
 
-  .stage .mapboxgl-ctrl-top-right {
+  .stage .mapboxgl-ctrl-top-right,
+  .stage .maplibregl-ctrl-top-right {
     top: auto;
     bottom: 148px;
     right: var(--space-xs);
   }
 
-  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-top-right {
+  .stage:has(.ops-panel:not([data-sheet="peek"])) .mapboxgl-ctrl-top-right,
+  .stage:has(.ops-panel:not([data-sheet="peek"])) .maplibregl-ctrl-top-right {
     visibility: hidden;
   }
 
-  .stage .mapboxgl-ctrl-group button {
+  .stage .mapboxgl-ctrl-group button,
+  .stage .maplibregl-ctrl-group button {
     width: 40px;
     height: 40px;
   }
 
   @media (max-height: 24rem) {
-    .stage .mapboxgl-ctrl-top-right .mapboxgl-ctrl-group {
+    .stage .mapboxgl-ctrl-top-right .mapboxgl-ctrl-group,
+    .stage .maplibregl-ctrl-top-right .maplibregl-ctrl-group {
       display: flex;
     }
   }
