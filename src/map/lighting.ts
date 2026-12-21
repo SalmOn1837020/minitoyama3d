@@ -107,4 +107,16 @@ export function applyMapLighting(map: Map, phase: LightingPhase): void {
     map.setPaintProperty('chase-all-stations-label', 'text-color', night ? '#f8fafc' : '#161a26');
     map.setPaintProperty('chase-all-stations-label', 'text-halo-color', night ? '#111622' : '#ffffff');
   }
+  if (map.getLayer('bus-stops-dot')) {
+    map.setPaintProperty('bus-stops-dot', 'circle-color', night ? '#0f172a' : '#ffffff');
+    map.setPaintProperty('bus-stops-dot', 'circle-stroke-color', night ? '#cbd5e1' : '#475569');
+  }
+  if (map.getLayer('bus-stops-label')) {
+    map.setPaintProperty('bus-stops-label', 'text-color', night ? '#cbd5e1' : '#475569');
+    map.setPaintProperty('bus-stops-label', 'text-halo-color', night ? '#0f172a' : '#f7f8f9');
+  }
+  if (map.getLayer('selected-stops-label')) {
+    map.setPaintProperty('selected-stops-label', 'text-color', night ? '#f8fafc' : '#161a26');
+    map.setPaintProperty('selected-stops-label', 'text-halo-color', night ? '#0f172a' : '#ffffff');
+  }
 }

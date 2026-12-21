@@ -635,6 +635,7 @@ body {
   flex: 1 1 auto;
 }
 
+.mobile-dim-btn,
 .mobile-mode-btn,
 .mobile-views {
   display: none;
@@ -1363,6 +1364,14 @@ body {
     min-height: 44px;
     padding: var(--space-2xs) var(--space-sm);
     font-size: var(--text-xs);
+  }
+
+  .mobile-dim-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    padding: var(--space-2xs) var(--space-xs);
   }
 
   .settings-popover {
