@@ -165,12 +165,12 @@
           <section class="panel-section sheet-quick" aria-label="駅・路線検索とモード切替">
             <div class="quick-row">
               <div class="search-field">
-                <label for="station-search" class="visually-hidden">駅・電停・路線を検索</label>
+                <label for="station-search" class="visually-hidden">駅・バス停・路線・Wi-Fiを検索</label>
                 <input
                   id="station-search"
                   class="search-input"
                   type="search"
-                  placeholder="駅・電停・路線を検索"
+                  placeholder="駅・バス停・路線・Wi-Fiを検索"
                   autocomplete="off"
                 />
                 <button type="button" id="btn-clear-search" class="search-clear" hidden aria-label="検索をクリア">
@@ -262,6 +262,35 @@
                 </thead>
                 <tbody id="station-tbody"></tbody>
               </table>
+            </section>
+
+            <section id="wifi-detail" class="wifi-detail" hidden aria-label="Free Wi-Fiスポット詳細">
+              <div class="detail-head">
+                <div class="detail-line">
+                  <h2 id="wifi-title" class="detail-title"></h2>
+                  <span class="kind-tag wifi-tag">Wi-Fi</span>
+                </div>
+                <button type="button" id="btn-close-wifi" class="icon-btn" aria-label="Wi-Fi詳細を閉じる">
+                  閉じる
+                </button>
+              </div>
+              <p id="wifi-title-en" class="wifi-subtitle" hidden></p>
+              <dl class="detail-grid">
+                <div class="detail-item">
+                  <dt>SSID</dt>
+                  <dd id="wifi-ssid"></dd>
+                </div>
+                <div class="detail-item">
+                  <dt>住所</dt>
+                  <dd id="wifi-address"></dd>
+                </div>
+                <div id="wifi-url-row" class="detail-item" hidden>
+                  <dt>Web</dt>
+                  <dd>
+                    <a id="wifi-url" class="wifi-link" target="_blank" rel="noopener noreferrer">公式サイトを開く ↗</a>
+                  </dd>
+                </div>
+              </dl>
             </section>
 
             <section id="time-scrubber" class="panel-section" hidden aria-label="時刻シミュレーション">
@@ -363,6 +392,7 @@
         <span>軌道・バス経路・信号/踏切・道路属性 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
         <span>黒部駅前の乗り場 <a href="https://www.city.kurobe.toyama.jp/category/page.aspx?servno=10951">黒部市 GTFS</a>・<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（空中写真）</a>を加工</span>
         <span>駅位置 <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html">国土数値情報（鉄道）</a>を加工</span>
+        <span>Free Wi-Fi 富山県オープンデータ（<a href="https://uedayou.net/ldapinavi/">Linked Data API Navi</a>）</span>
         <span>気象 <a href="https://open-meteo.com/">Open-Meteo</a></span>
       </footer>
 
@@ -428,6 +458,9 @@
             </button>
             <button type="button" id="btn-traffic" class="toggle-btn" aria-pressed="false">
               渋滞情報
+            </button>
+            <button type="button" id="btn-wifi" class="toggle-btn toggle-btn-wide is-active" aria-pressed="true">
+              Free Wi-Fi
             </button>
           </div>
         </div>

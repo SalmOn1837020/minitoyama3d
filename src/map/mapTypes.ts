@@ -24,6 +24,7 @@ export interface BaseToyamaMapHandle {
   setMountains3dEnabled(enabled: boolean): void;
   setSignalsEnabled(enabled: boolean): void;
   setTrafficEnabled(enabled: boolean): void;
+  setWifiEnabled(enabled: boolean): void;
   setChaseMode(active: boolean): void;
   setChaseStops(stops: ChaseStopMarker[]): void;
   setSelectedRoute(route: SelectedRouteOverlay | null): void;

@@ -15,6 +15,7 @@ import {
 import { resolveLightingPhase, type LightingMode } from './map/lighting';
 import { Vehicle2DLayer } from './render/Vehicle2DLayer';
 import { deriveBusStops } from './transit/busStops';
+import type { WifiSpot } from './transit/wifiSpots';
 import {
   fetchToyamaWeather,
   WeatherOverlay,
@@ -125,6 +126,7 @@ async function boot(): Promise<void> {
   const btnMountains = getEl<HTMLButtonElement>('btn-mountains');
   const btnSignals = getEl<HTMLButtonElement>('btn-signals');
   const btnTraffic = getEl<HTMLButtonElement>('btn-traffic');
+  const btnWifi = getEl<HTMLButtonElement>('btn-wifi');
   const btnShare = getEl<HTMLButtonElement>('btn-share');
   const btnInstall = getEl<HTMLButtonElement>('btn-install');
   const btnMobileDim = getEl<HTMLButtonElement>('btn-mobile-dim');
@@ -159,6 +161,14 @@ async function boot(): Promise<void> {
   const stationTableEl = getEl<HTMLTableElement>('station-table');
   const stationTbodyEl = getEl<HTMLTableSectionElement>('station-tbody');
   const btnCloseStation = getEl<HTMLButtonElement>('btn-close-station');
+  const wifiDetailEl = getEl<HTMLElement>('wifi-detail');
+  const wifiTitleEl = getEl<HTMLHeadingElement>('wifi-title');
+  const wifiTitleEnEl = getEl<HTMLParagraphElement>('wifi-title-en');
+  const wifiSsidEl = getEl<HTMLElement>('wifi-ssid');
+  const wifiAddressEl = getEl<HTMLElement>('wifi-address');
+  const wifiUrlRowEl = getEl<HTMLDivElement>('wifi-url-row');
+  const wifiUrlEl = getEl<HTMLAnchorElement>('wifi-url');
+  const btnCloseWifi = getEl<HTMLButtonElement>('btn-close-wifi');
   const detailEl = getEl<HTMLElement>('tram-detail');
   const detailSwatchEl = getEl<HTMLSpanElement>('detail-swatch');
   const detailTitleEl = getEl<HTMLHeadingElement>('detail-title');
@@ -241,6 +251,7 @@ async function boot(): Promise<void> {
   let mountains3dEnabled = initial.mountains3d;
   let signalsEnabled = true;
   let trafficEnabled = false;
+  let wifiEnabled = true;
   let delayedOnly = false;
   let simSpeed = 10;
   let liveWeather: LiveWeather | null = null;
@@ -294,10 +305,19 @@ async function boot(): Promise<void> {
   }
 
   let dataset: ToyamaDataset;
+  let wifiSpots: WifiSpot[] = [];
+  const wifiFetchPromise = fetch('/data/wifi.json')
+    .then(async (res) => {
+      if (!res.ok) return [] as WifiSpot[];
+      const json = (await res.json()) as { spots?: WifiSpot[] };
+      return Array.isArray(json.spots) ? json.spots : [];
+    })
+    .catch(() => [] as WifiSpot[]);
   try {
     const res = await fetch('/data/toyama.json');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     dataset = (await res.json()) as ToyamaDataset;
+    wifiSpots = await wifiFetchPromise;
   } catch (err) {
     feedStatusEl.textContent = '路線データの読み込みに失敗しました';
     stateBannerEl.hidden = false;
@@ -321,6 +341,7 @@ async function boot(): Promise<void> {
   let rtError: string | null = null;
   let selectedId: string | null = null;
   let selectedStation: TransitStation | null = null;
+  let selectedWifi: WifiSpot | null = null;
   let followMode: FollowMode = 'none';
   let allActiveVehicles: ActiveVehicle[] = [];
   let displayedVehicles: ActiveVehicle[] = [];
@@ -394,20 +415,49 @@ async function boot(): Promise<void> {
   function clearSelection(): void {
     selectedId = null;
     selectedStation = null;
+    selectedWifi = null;
     followMode = 'none';
     enteringFollow = false;
     followCam.reset();
     setSelectedVehicleOnLayers(null);
     detailEl.hidden = true;
     stationBoardEl.hidden = true;
+    wifiDetailEl.hidden = true;
     updateFollowUi();
+  }
+
+  function renderWifiDetail(): void {
+    if (!selectedWifi) {
+      wifiDetailEl.hidden = true;
+      return;
+    }
+    wifiDetailEl.hidden = false;
+    wifiTitleEl.textContent = selectedWifi.name;
+    if (selectedWifi.nameEn) {
+      wifiTitleEnEl.textContent = selectedWifi.nameEn;
+      wifiTitleEnEl.hidden = false;
+    } else {
+      wifiTitleEnEl.textContent = '';
+      wifiTitleEnEl.hidden = true;
+    }
+    wifiSsidEl.textContent = selectedWifi.ssid || 'TOYAMA Free Wi-Fi';
+    wifiAddressEl.textContent = selectedWifi.address || '—';
+    if (selectedWifi.url && /^https?:\/\//i.test(selectedWifi.url)) {
+      wifiUrlEl.href = selectedWifi.url;
+      wifiUrlRowEl.hidden = false;
+    } else {
+      wifiUrlEl.removeAttribute('href');
+      wifiUrlRowEl.hidden = true;
+    }
   }
 
   function selectVehicle(vehicleId: string): void {
     dismissHint();
     setSettingsOpen(false);
     selectedStation = null;
+    selectedWifi = null;
     stationBoardEl.hidden = true;
+    wifiDetailEl.hidden = true;
     selectedId = vehicleId;
     setSelectedVehicleOnLayers(vehicleId);
     openPanelForContext();
@@ -419,21 +469,40 @@ async function boot(): Promise<void> {
     dismissHint();
     setSettingsOpen(false);
     selectedId = null;
+    selectedWifi = null;
     followMode = 'none';
     enteringFollow = false;
     followCam.reset();
     setSelectedVehicleOnLayers(null);
     detailEl.hidden = true;
+    wifiDetailEl.hidden = true;
     selectedStation = station;
     updateFollowUi();
     openPanelForContext();
     renderStationBoard(liveMode ? Date.now() : simEpochMs);
   }
 
+  function selectWifi(spot: WifiSpot): void {
+    dismissHint();
+    setSettingsOpen(false);
+    selectedId = null;
+    selectedStation = null;
+    followMode = 'none';
+    enteringFollow = false;
+    followCam.reset();
+    setSelectedVehicleOnLayers(null);
+    detailEl.hidden = true;
+    stationBoardEl.hidden = true;
+    selectedWifi = spot;
+    updateFollowUi();
+    openPanelForContext();
+    renderWifiDetail();
+  }
+
   function handleEmptyMapClick(): void {
     setSettingsOpen(false);
     searchResultsEl.hidden = true;
-    if (followMode === 'none' && (selectedId || selectedStation)) {
+    if (followMode === 'none' && (selectedId || selectedStation || selectedWifi)) {
       clearSelection();
       if (isMobile()) setSheetState('peek');
     } else if (isMobile() && sheetState !== 'peek') {
@@ -639,11 +708,14 @@ async function boot(): Promise<void> {
           visibleLines,
           lightingPhase: phase,
           busStops,
+          wifiSpots,
+          wifiEnabled,
         },
         (point) => next3dLayer.vehicleAt(point),
         selectVehicle,
         selectStation,
         handleEmptyMapClick,
+        selectWifi,
       );
       const loadedPlateauCities = new Set<string>();
       const nextPlateau = new mod3d.PlateauLayer({
@@ -676,11 +748,14 @@ async function boot(): Promise<void> {
         visibleLines,
         lightingPhase: phase,
         busStops,
+        wifiSpots,
+        wifiEnabled,
       },
       (point) => vehicle2dLayer.vehicleAt(point),
       selectVehicle,
       selectStation,
       handleEmptyMapClick,
+      selectWifi,
     );
     vehicle2dLayer.setSelected(selectedId);
     vehicle2dLayer.setNight(phase === 'night');
@@ -1240,6 +1315,35 @@ async function boot(): Promise<void> {
         });
       }
     }
+
+    const isWifiKeyword = q === 'wifi' || q === 'wi-fi' || q === 'ワイファイ' || q === 'わいふぁい';
+    let wifiAdded = 0;
+    for (const spot of wifiSpots) {
+      if (hits.length >= 10 || wifiAdded >= 3) break;
+      const matches =
+        isWifiKeyword ||
+        spot.name.toLowerCase().includes(q) ||
+        (spot.nameEn?.toLowerCase().includes(q) ?? false) ||
+        spot.address.toLowerCase().includes(q) ||
+        spot.ssid.toLowerCase().includes(q);
+      if (matches) {
+        wifiAdded++;
+        hits.push({
+          label: spot.name,
+          meta: 'Wi-Fi',
+          onPick: () => {
+            if (!wifiEnabled) {
+              wifiEnabled = true;
+              btnWifi.classList.add('is-active');
+              btnWifi.setAttribute('aria-pressed', 'true');
+              mapHandle.setWifiEnabled(true);
+            }
+            mapHandle.flyToPoint(spot.lng, spot.lat, 15.6);
+            selectWifi(spot);
+          },
+        });
+      }
+    }
     return hits;
   }
 
@@ -1461,6 +1565,16 @@ async function boot(): Promise<void> {
     showToast(trafficEnabled ? '渋滞情報を表示しました（緑:順調・黄:混雑・赤:渋滞）' : '渋滞情報を非表示にしました');
   });
 
+  btnWifi.addEventListener('click', () => {
+    wifiEnabled = !wifiEnabled;
+    btnWifi.classList.toggle('is-active', wifiEnabled);
+    btnWifi.setAttribute('aria-pressed', String(wifiEnabled));
+    mapHandle.setWifiEnabled(wifiEnabled);
+    showToast(
+      wifiEnabled ? `Free Wi-Fiスポットを表示しました（${wifiSpots.length}件）` : 'Free Wi-Fiスポットを非表示にしました',
+    );
+  });
+
   btnSettings.addEventListener('click', () => {
     setSettingsOpen(!settingsOpen);
   });
@@ -1649,6 +1763,12 @@ async function boot(): Promise<void> {
     if (isMobile()) setSheetState('peek');
   });
 
+  btnCloseWifi.addEventListener('click', () => {
+    selectedWifi = null;
+    wifiDetailEl.hidden = true;
+    if (isMobile()) setSheetState('peek');
+  });
+
   // Global keyboard shortcuts & click-outside dismissal
   document.addEventListener('keydown', (e) => {
     const tag = (e.target as HTMLElement | null)?.tagName;
@@ -1664,7 +1784,7 @@ async function boot(): Promise<void> {
         setSettingsOpen(false);
       } else if (!searchResultsEl.hidden) {
         clearSearch();
-      } else if (selectedId || selectedStation) {
+      } else if (selectedId || selectedStation || selectedWifi) {
         clearSelection();
         if (isMobile()) setSheetState('peek');
       }

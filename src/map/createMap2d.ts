@@ -14,10 +14,12 @@ import type { Coordinate, RailDiagram } from './railDiagram';
 import type { LightingPhase } from './lighting';
 import { loadOpenFreeMapStyle, resolveOpenFreeMapTheme } from './openFreeMapStyle';
 import type { ToyamaDataset, TransitStation } from '../transit/engine';
+import type { WifiSpot } from '../transit/wifiSpots';
 
 setWorkerUrl(maplibreWorkerUrl);
 
 const STATION_HIT_RADIUS = { rail: 20, tram: 18, bus: 14 } as const;
+const WIFI_HIT_RADIUS = 16;
 
 export interface InitialMap2DOptions {
   lightingPhase?: LightingPhase;
@@ -26,6 +28,8 @@ export interface InitialMap2DOptions {
   signalsEnabled?: boolean;
   visibleLines?: Set<string>;
   busStops?: TransitStation[];
+  wifiSpots?: WifiSpot[];
+  wifiEnabled?: boolean;
 }
 
 export interface ToyamaMap2DHandle extends BaseToyamaMapHandle {
@@ -41,12 +45,14 @@ export async function createToyamaMap2D(
   onSelectVehicle: (vehicleId: string) => void,
   onSelectStation: (station: TransitStation) => void,
   onEmptyMapClick?: () => void,
+  onSelectWifi?: (spot: WifiSpot) => void,
 ): Promise<ToyamaMap2DHandle> {
   const preset = VIEW_PRESETS[options.view];
   const camera = options.camera;
   let currentPhase: LightingPhase = options.lightingPhase ?? 'day';
   let currentTheme = resolveOpenFreeMapTheme(currentPhase);
   let signalsVisible = options.signalsEnabled !== false;
+  let wifiVisible = options.wifiEnabled !== false;
   let currentVisibleLines = options.visibleLines
     ? new Set(options.visibleLines)
     : new Set(dataset.lines.map((l) => l.code));
@@ -55,6 +61,8 @@ export async function createToyamaMap2D(
   let lastSelectedRouteKey = '';
   let destroyed = false;
   const busStops = options.busStops ?? [];
+  const wifiSpots = options.wifiSpots ?? [];
+  const wifiLayerIds = ['wifi-spots-dot', 'wifi-spots-label'];
 
   const initialStyle = await loadOpenFreeMapStyle(currentTheme);
 
@@ -484,6 +492,55 @@ export async function createToyamaMap2D(
         },
       });
 
+      // Toyama Prefecture Free Wi-Fi spots
+      const wifiVis = wifiVisible ? 'visible' : 'none';
+      map.addSource('toyama-wifi', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: wifiSpots.map((spot, id) => ({
+            type: 'Feature' as const,
+            id,
+            properties: { name: spot.name, ssid: spot.ssid },
+            geometry: { type: 'Point' as const, coordinates: [spot.lng, spot.lat] },
+          })),
+        },
+      });
+
+      map.addLayer({
+        id: 'wifi-spots-dot',
+        type: 'circle',
+        source: 'toyama-wifi',
+        minzoom: 11.0,
+        layout: { visibility: wifiVis },
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.4, 15, 6.0],
+          'circle-color': '#0ea5e9',
+          'circle-stroke-color': isNight ? '#0f172a' : '#ffffff',
+          'circle-stroke-width': 1.8,
+        },
+      });
+
+      map.addLayer({
+        id: 'wifi-spots-label',
+        type: 'symbol',
+        source: 'toyama-wifi',
+        minzoom: 14.2,
+        layout: {
+          visibility: wifiVis,
+          'text-field': ['get', 'name'],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': 10.5,
+          'text-anchor': 'top',
+          'text-offset': [0, 0.7],
+        },
+        paint: {
+          'text-color': isNight ? '#7dd3fc' : '#0369a1',
+          'text-halo-color': isNight ? '#0f172a' : '#ffffff',
+          'text-halo-width': 1.5,
+        },
+      });
+
       activeSetVisibleLines(currentVisibleLines);
       const lineFilter: FilterSpecification = ['in', ['get', 'line'], ['literal', [...currentVisibleLines]]];
       map.setFilter('rail-tracks-casing', lineFilter);
@@ -498,11 +555,13 @@ export async function createToyamaMap2D(
       map,
       dataset.stations,
       busStops,
+      wifiSpots,
       (st) => activeStationPosition(st),
       vehicleAt,
       onSelectVehicle,
       onSelectStation,
       onEmptyMapClick,
+      onSelectWifi,
     );
 
     let lastWaitingKey = '';
@@ -525,6 +584,13 @@ export async function createToyamaMap2D(
         }
       },
       setTrafficEnabled() {},
+      setWifiEnabled(enabled) {
+        wifiVisible = enabled;
+        const vis = enabled ? 'visible' : 'none';
+        for (const id of wifiLayerIds) {
+          if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
+        }
+      },
       setChaseMode() {},
       setChaseStops(_stops: ChaseStopMarker[]) {},
       setSelectedRoute(route: SelectedRouteOverlay | null) {
@@ -622,14 +688,17 @@ function attachTransitSelection2D(
   map: MapLibreMap,
   stations: TransitStation[],
   busStops: TransitStation[],
+  wifiSpots: WifiSpot[],
   stationPosition: (station: TransitStation) => Coordinate,
   vehicleAt: (point: { x: number; y: number }) => string | null,
   onSelectVehicle: (id: string) => void,
   onSelectStation: (station: TransitStation) => void,
   onEmptyMapClick?: () => void,
+  onSelectWifi?: (spot: WifiSpot) => void,
 ): void {
   const stationLayers = ['rail-stations-dot', 'tram-stations-dot', 'bus-stops-dot'];
-  const selectionLayers = ['rail-stations-label', 'bus-stops-label', ...stationLayers];
+  const wifiLayers = ['wifi-spots-label', 'wifi-spots-dot'];
+  const selectionLayers = ['rail-stations-label', 'bus-stops-label', ...stationLayers, ...wifiLayers];
   const resolveFeatureStation = (
     feature: { id?: string | number; layer?: { id?: string } } | undefined,
   ): TransitStation | undefined => {
@@ -637,7 +706,19 @@ function attachTransitSelection2D(
     if (feature.layer?.id === 'bus-stops-dot' || feature.layer?.id === 'bus-stops-label') {
       return busStops[feature.id];
     }
+    if (feature.layer?.id === 'wifi-spots-dot' || feature.layer?.id === 'wifi-spots-label') {
+      return undefined;
+    }
     return stations[feature.id];
+  };
+  const resolveFeatureWifi = (
+    feature: { id?: string | number; layer?: { id?: string } } | undefined,
+  ): WifiSpot | undefined => {
+    if (!feature || typeof feature.id !== 'number') return undefined;
+    if (feature.layer?.id === 'wifi-spots-dot' || feature.layer?.id === 'wifi-spots-label') {
+      return wifiSpots[feature.id];
+    }
+    return undefined;
   };
   const posForStation = (st: TransitStation): Coordinate =>
     st.kind === 'bus' ? [st.lng, st.lat] : stationPosition(st);
@@ -650,6 +731,7 @@ function attachTransitSelection2D(
     closeOnClick: false,
   }).setDOMContent(label);
   let hovered: TransitStation | undefined;
+  let hoveredWifi: WifiSpot | undefined;
 
   function existingLayers(ids: readonly string[]): string[] {
     return ids.filter((id) => Boolean(map.getLayer(id)));
@@ -657,12 +739,14 @@ function attachTransitSelection2D(
 
   function clearHover(): void {
     hovered = undefined;
+    hoveredWifi = undefined;
     popup.remove();
     map.getCanvas().style.cursor = '';
   }
 
   label.addEventListener('click', () => {
     if (hovered) onSelectStation(hovered);
+    else if (hoveredWifi) onSelectWifi?.(hoveredWifi);
     clearHover();
   });
   popup.on('open', () => {
@@ -676,7 +760,8 @@ function attachTransitSelection2D(
     const feature =
       vehicle || layers.length === 0 ? undefined : map.queryRenderedFeatures(point, { layers })[0];
     const station = resolveFeatureStation(feature);
-    if (station !== hovered) {
+    const wifi = station ? undefined : resolveFeatureWifi(feature);
+    if (station !== hovered || wifi !== hoveredWifi) {
       clearHover();
       if (station) {
         hovered = station;
@@ -699,9 +784,13 @@ function attachTransitSelection2D(
           label.textContent = station.kind === 'bus' ? `${station.name}（バス停）` : station.name;
           popup.setLngLat(position).addTo(map);
         }
+      } else if (wifi) {
+        hoveredWifi = wifi;
+        label.textContent = `${wifi.name}（Free Wi-Fi）`;
+        popup.setLngLat([wifi.lng, wifi.lat]).addTo(map);
       }
     }
-    map.getCanvas().style.cursor = vehicle || station ? 'pointer' : '';
+    map.getCanvas().style.cursor = vehicle || station || wifi ? 'pointer' : '';
   });
 
   map.on('mouseout', ({ originalEvent }) => {
@@ -727,34 +816,70 @@ function attachTransitSelection2D(
         return;
       }
     }
-    const activeStationLayers = existingLayers(stationLayers);
-    if (activeStationLayers.length === 0) {
-      onEmptyMapClick?.();
-      return;
-    }
-    const radius = Math.max(STATION_HIT_RADIUS.rail, STATION_HIT_RADIUS.tram, STATION_HIT_RADIUS.bus);
-    const features = map.queryRenderedFeatures(
-      [
-        [point.x - radius, point.y - radius],
-        [point.x + radius, point.y + radius],
-      ],
-      { layers: activeStationLayers },
-    );
-    let nearest: TransitStation | undefined;
-    let minDistance = Infinity;
-    for (const feature of features) {
-      const station = resolveFeatureStation(feature);
-      if (!station) continue;
-      const proj = map.project(posForStation(station));
-      const distance = Math.hypot(proj.x - point.x, proj.y - point.y);
-      const hitRadius = STATION_HIT_RADIUS[station.kind];
-      if (distance <= hitRadius && distance < minDistance) {
-        nearest = station;
-        minDistance = distance;
+    const wifiLabelLayers = existingLayers(['wifi-spots-label']);
+    if (wifiLabelLayers.length > 0) {
+      const wifiLabel = map.queryRenderedFeatures(point, { layers: wifiLabelLayers })[0];
+      const labelWifi = resolveFeatureWifi(wifiLabel);
+      if (labelWifi) {
+        onSelectWifi?.(labelWifi);
+        return;
       }
     }
-    if (nearest) onSelectStation(nearest);
-    else onEmptyMapClick?.();
+    const activeStationLayers = existingLayers(stationLayers);
+    if (activeStationLayers.length > 0) {
+      const radius = Math.max(STATION_HIT_RADIUS.rail, STATION_HIT_RADIUS.tram, STATION_HIT_RADIUS.bus);
+      const features = map.queryRenderedFeatures(
+        [
+          [point.x - radius, point.y - radius],
+          [point.x + radius, point.y + radius],
+        ],
+        { layers: activeStationLayers },
+      );
+      let nearest: TransitStation | undefined;
+      let minDistance = Infinity;
+      for (const feature of features) {
+        const station = resolveFeatureStation(feature);
+        if (!station) continue;
+        const proj = map.project(posForStation(station));
+        const distance = Math.hypot(proj.x - point.x, proj.y - point.y);
+        const hitRadius = STATION_HIT_RADIUS[station.kind];
+        if (distance <= hitRadius && distance < minDistance) {
+          nearest = station;
+          minDistance = distance;
+        }
+      }
+      if (nearest) {
+        onSelectStation(nearest);
+        return;
+      }
+    }
+    const activeWifiLayers = existingLayers(['wifi-spots-dot']);
+    if (activeWifiLayers.length > 0) {
+      const wifiFeatures = map.queryRenderedFeatures(
+        [
+          [point.x - WIFI_HIT_RADIUS, point.y - WIFI_HIT_RADIUS],
+          [point.x + WIFI_HIT_RADIUS, point.y + WIFI_HIT_RADIUS],
+        ],
+        { layers: activeWifiLayers },
+      );
+      let nearestWifi: WifiSpot | undefined;
+      let minWifiDist = Infinity;
+      for (const feature of wifiFeatures) {
+        const spot = resolveFeatureWifi(feature);
+        if (!spot) continue;
+        const proj = map.project([spot.lng, spot.lat]);
+        const distance = Math.hypot(proj.x - point.x, proj.y - point.y);
+        if (distance <= WIFI_HIT_RADIUS && distance < minWifiDist) {
+          nearestWifi = spot;
+          minWifiDist = distance;
+        }
+      }
+      if (nearestWifi) {
+        onSelectWifi?.(nearestWifi);
+        return;
+      }
+    }
+    onEmptyMapClick?.();
   });
 }
 
