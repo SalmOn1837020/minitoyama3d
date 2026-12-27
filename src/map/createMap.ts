@@ -598,11 +598,11 @@ export async function createToyamaMap(
       type: 'circle',
       slot: 'top',
       source: 'toyama-wifi',
-      minzoom: 11.0,
+      minzoom: 16.0,
       layout: { visibility: wifiVis },
       paint: {
         'circle-emissive-strength': 1,
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.4, 15, 6.0],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 16.0, 4.2, 18.0, 6.8],
         'circle-color': '#0ea5e9',
         'circle-stroke-color': '#ffffff',
         'circle-stroke-width': 1.8,
@@ -614,7 +614,7 @@ export async function createToyamaMap(
       type: 'symbol',
       slot: 'top',
       source: 'toyama-wifi',
-      minzoom: 14.2,
+      minzoom: 16.5,
       layout: {
         visibility: wifiVis,
         'text-field': ['get', 'name'],

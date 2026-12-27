@@ -1338,7 +1338,7 @@ async function boot(): Promise<void> {
               btnWifi.setAttribute('aria-pressed', 'true');
               mapHandle.setWifiEnabled(true);
             }
-            mapHandle.flyToPoint(spot.lng, spot.lat, 15.6);
+            mapHandle.flyToPoint(spot.lng, spot.lat, 16.8);
             selectWifi(spot);
           },
         });

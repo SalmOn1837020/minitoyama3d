@@ -511,10 +511,10 @@ export async function createToyamaMap2D(
         id: 'wifi-spots-dot',
         type: 'circle',
         source: 'toyama-wifi',
-        minzoom: 11.0,
+        minzoom: 16.0,
         layout: { visibility: wifiVis },
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.4, 15, 6.0],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 16.0, 4.2, 18.0, 6.8],
           'circle-color': '#0ea5e9',
           'circle-stroke-color': isNight ? '#0f172a' : '#ffffff',
           'circle-stroke-width': 1.8,
@@ -525,7 +525,7 @@ export async function createToyamaMap2D(
         id: 'wifi-spots-label',
         type: 'symbol',
         source: 'toyama-wifi',
-        minzoom: 14.2,
+        minzoom: 16.5,
         layout: {
           visibility: wifiVis,
           'text-field': ['get', 'name'],
