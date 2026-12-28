@@ -1,15 +1,10 @@
-import 'mapbox-gl/dist/mapbox-gl.css';
-import 'maplibre-gl/dist/maplibre-gl.css';
-import mapboxgl from 'mapbox-gl';
-import {
-  createToyamaMap,
-  MapboxAuthorizationError,
-  VIEW_PRESETS,
-  type MapDimension,
-  type ToyamaMap3DHandle,
-  type ViewPresetKey,
-} from './map/createMap';
-import { createToyamaMap2D, type ToyamaMap2DHandle } from './map/createMap2d';
+import { VIEW_PRESETS, type MapDimension, type ViewPresetKey } from './map/viewPresets';
+import type { SelectedRouteOverlay } from './map/mapTypes';
+import type { ToyamaMap3DHandle } from './map/createMap';
+import type { ToyamaMap2DHandle } from './map/createMap2d';
+import type { PlateauLayer } from './render/PlateauLayer';
+import type { TramLayer } from './render/TramLayer';
+import type mapboxglType from 'mapbox-gl';
 import {
   DEFAULT_MAP_FOV,
   FollowCamera,
@@ -18,10 +13,9 @@ import {
   type WindowSeat,
 } from './map/followCamera';
 import { resolveLightingPhase, type LightingMode } from './map/lighting';
-import { PlateauLayer } from './render/PlateauLayer';
-import { PLATEAU_CITIES } from './render/plateauTiles';
-import { TramLayer } from './render/TramLayer';
 import { Vehicle2DLayer } from './render/Vehicle2DLayer';
+import { deriveBusStops } from './transit/busStops';
+import type { WifiSpot } from './transit/wifiSpots';
 import {
   fetchToyamaWeather,
   WeatherOverlay,
@@ -132,8 +126,10 @@ async function boot(): Promise<void> {
   const btnMountains = getEl<HTMLButtonElement>('btn-mountains');
   const btnSignals = getEl<HTMLButtonElement>('btn-signals');
   const btnTraffic = getEl<HTMLButtonElement>('btn-traffic');
+  const btnWifi = getEl<HTMLButtonElement>('btn-wifi');
   const btnShare = getEl<HTMLButtonElement>('btn-share');
   const btnInstall = getEl<HTMLButtonElement>('btn-install');
+  const btnMobileDim = getEl<HTMLButtonElement>('btn-mobile-dim');
   const btnTogglePanel = getEl<HTMLButtonElement>('btn-toggle-panel');
   const btnMobileMode = getEl<HTMLButtonElement>('btn-mobile-mode');
   const opsPanelEl = getEl<HTMLElement>('ops-panel');
@@ -165,6 +161,14 @@ async function boot(): Promise<void> {
   const stationTableEl = getEl<HTMLTableElement>('station-table');
   const stationTbodyEl = getEl<HTMLTableSectionElement>('station-tbody');
   const btnCloseStation = getEl<HTMLButtonElement>('btn-close-station');
+  const wifiDetailEl = getEl<HTMLElement>('wifi-detail');
+  const wifiTitleEl = getEl<HTMLHeadingElement>('wifi-title');
+  const wifiTitleEnEl = getEl<HTMLParagraphElement>('wifi-title-en');
+  const wifiSsidEl = getEl<HTMLElement>('wifi-ssid');
+  const wifiAddressEl = getEl<HTMLElement>('wifi-address');
+  const wifiUrlRowEl = getEl<HTMLDivElement>('wifi-url-row');
+  const wifiUrlEl = getEl<HTMLAnchorElement>('wifi-url');
+  const btnCloseWifi = getEl<HTMLButtonElement>('btn-close-wifi');
   const detailEl = getEl<HTMLElement>('tram-detail');
   const detailSwatchEl = getEl<HTMLSpanElement>('detail-swatch');
   const detailTitleEl = getEl<HTMLHeadingElement>('detail-title');
@@ -247,6 +251,7 @@ async function boot(): Promise<void> {
   let mountains3dEnabled = initial.mountains3d;
   let signalsEnabled = true;
   let trafficEnabled = false;
+  let wifiEnabled = true;
   let delayedOnly = false;
   let simSpeed = 10;
   let liveWeather: LiveWeather | null = null;
@@ -300,10 +305,19 @@ async function boot(): Promise<void> {
   }
 
   let dataset: ToyamaDataset;
+  let wifiSpots: WifiSpot[] = [];
+  const wifiFetchPromise = fetch('/data/wifi.json')
+    .then(async (res) => {
+      if (!res.ok) return [] as WifiSpot[];
+      const json = (await res.json()) as { spots?: WifiSpot[] };
+      return Array.isArray(json.spots) ? json.spots : [];
+    })
+    .catch(() => [] as WifiSpot[]);
   try {
     const res = await fetch('/data/toyama.json');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     dataset = (await res.json()) as ToyamaDataset;
+    wifiSpots = await wifiFetchPromise;
   } catch (err) {
     feedStatusEl.textContent = '路線データの読み込みに失敗しました';
     stateBannerEl.hidden = false;
@@ -314,15 +328,20 @@ async function boot(): Promise<void> {
   }
 
   const shapeIndex = buildShapeIndex(dataset.shapes);
+  const busStops = deriveBusStops(dataset, shapeIndex);
   const tripById = new Map(dataset.trips.map((t) => [t.id, t]));
   const lineByCode = new Map(dataset.lines.map((l) => [l.code, l]));
   const allLineCodes = dataset.lines.map((l) => l.code);
-  let visibleLines = new Set(allLineCodes);
+  const initialLines = initial.lines
+    ? initial.lines.filter((code) => lineByCode.has(code))
+    : [];
+  let visibleLines = new Set(initialLines.length > 0 ? initialLines : allLineCodes);
 
   let rtSnapshot: RtSnapshot | null = null;
   let rtError: string | null = null;
   let selectedId: string | null = null;
   let selectedStation: TransitStation | null = null;
+  let selectedWifi: WifiSpot | null = null;
   let followMode: FollowMode = 'none';
   let allActiveVehicles: ActiveVehicle[] = [];
   let displayedVehicles: ActiveVehicle[] = [];
@@ -331,10 +350,11 @@ async function boot(): Promise<void> {
   const lineRowEls = new Map<string, HTMLButtonElement>();
   lineListEl.innerHTML = '';
   for (const line of dataset.lines) {
+    const shown = visibleLines.has(line.code);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'line-row';
-    btn.setAttribute('aria-pressed', 'true');
+    btn.className = shown ? 'line-row' : 'line-row is-hidden';
+    btn.setAttribute('aria-pressed', String(shown));
     const rtBadge = line.hasRt ? '<span class="rt-tag">live</span>' : '';
     btn.innerHTML = `
       <span class="line-check" aria-hidden="true">✓</span>
@@ -369,6 +389,8 @@ async function boot(): Promise<void> {
   type AnyMapHandle = ToyamaMap3DHandle | ToyamaMap2DHandle;
   let mapHandle!: AnyMapHandle;
   let plateauLayer: PlateauLayer | null = null;
+  let mapboxRef: typeof mapboxglType | null = null;
+  let mapboxAuthErrCtor: (new () => Error) | null = null;
 
   function setSelectedVehicleOnLayers(id: string | null): void {
     vehicle3dLayer?.setSelected(id);
@@ -393,20 +415,49 @@ async function boot(): Promise<void> {
   function clearSelection(): void {
     selectedId = null;
     selectedStation = null;
+    selectedWifi = null;
     followMode = 'none';
     enteringFollow = false;
     followCam.reset();
     setSelectedVehicleOnLayers(null);
     detailEl.hidden = true;
     stationBoardEl.hidden = true;
+    wifiDetailEl.hidden = true;
     updateFollowUi();
+  }
+
+  function renderWifiDetail(): void {
+    if (!selectedWifi) {
+      wifiDetailEl.hidden = true;
+      return;
+    }
+    wifiDetailEl.hidden = false;
+    wifiTitleEl.textContent = selectedWifi.name;
+    if (selectedWifi.nameEn) {
+      wifiTitleEnEl.textContent = selectedWifi.nameEn;
+      wifiTitleEnEl.hidden = false;
+    } else {
+      wifiTitleEnEl.textContent = '';
+      wifiTitleEnEl.hidden = true;
+    }
+    wifiSsidEl.textContent = selectedWifi.ssid || 'TOYAMA Free Wi-Fi';
+    wifiAddressEl.textContent = selectedWifi.address || '—';
+    if (selectedWifi.url && /^https?:\/\//i.test(selectedWifi.url)) {
+      wifiUrlEl.href = selectedWifi.url;
+      wifiUrlRowEl.hidden = false;
+    } else {
+      wifiUrlEl.removeAttribute('href');
+      wifiUrlRowEl.hidden = true;
+    }
   }
 
   function selectVehicle(vehicleId: string): void {
     dismissHint();
     setSettingsOpen(false);
     selectedStation = null;
+    selectedWifi = null;
     stationBoardEl.hidden = true;
+    wifiDetailEl.hidden = true;
     selectedId = vehicleId;
     setSelectedVehicleOnLayers(vehicleId);
     openPanelForContext();
@@ -418,21 +469,40 @@ async function boot(): Promise<void> {
     dismissHint();
     setSettingsOpen(false);
     selectedId = null;
+    selectedWifi = null;
     followMode = 'none';
     enteringFollow = false;
     followCam.reset();
     setSelectedVehicleOnLayers(null);
     detailEl.hidden = true;
+    wifiDetailEl.hidden = true;
     selectedStation = station;
     updateFollowUi();
     openPanelForContext();
     renderStationBoard(liveMode ? Date.now() : simEpochMs);
   }
 
+  function selectWifi(spot: WifiSpot): void {
+    dismissHint();
+    setSettingsOpen(false);
+    selectedId = null;
+    selectedStation = null;
+    followMode = 'none';
+    enteringFollow = false;
+    followCam.reset();
+    setSelectedVehicleOnLayers(null);
+    detailEl.hidden = true;
+    stationBoardEl.hidden = true;
+    selectedWifi = spot;
+    updateFollowUi();
+    openPanelForContext();
+    renderWifiDetail();
+  }
+
   function handleEmptyMapClick(): void {
     setSettingsOpen(false);
     searchResultsEl.hidden = true;
-    if (followMode === 'none' && (selectedId || selectedStation)) {
+    if (followMode === 'none' && (selectedId || selectedStation || selectedWifi)) {
       clearSelection();
       if (isMobile()) setSheetState('peek');
     } else if (isMobile() && sheetState !== 'peek') {
@@ -616,9 +686,12 @@ async function boot(): Promise<void> {
     const phase = resolveLightingPhase(lightMode, currentTime.secOfDay);
 
     if (dim === '3d') {
-      const next3dLayer = new TramLayer();
+      const mod3d = await import('./map/runtime3d');
+      mapboxRef = mod3d.mapboxgl;
+      mapboxAuthErrCtor = mod3d.MapboxAuthorizationError;
+      const next3dLayer = new mod3d.TramLayer();
       next3dLayer.setSelected(selectedId);
-      const handle3d = await createToyamaMap(
+      const handle3d = await mod3d.createToyamaMap(
         mapEl,
         dataset,
         {
@@ -634,19 +707,23 @@ async function boot(): Promise<void> {
           trafficEnabled,
           visibleLines,
           lightingPhase: phase,
+          busStops,
+          wifiSpots,
+          wifiEnabled,
         },
         (point) => next3dLayer.vehicleAt(point),
         selectVehicle,
         selectStation,
         handleEmptyMapClick,
+        selectWifi,
       );
       const loadedPlateauCities = new Set<string>();
-      const nextPlateau = new PlateauLayer({
+      const nextPlateau = new mod3d.PlateauLayer({
         enabled: buildings3dEnabled,
         onCityLoaded: (cityId) => {
           loadedPlateauCities.add(cityId);
           handle3d.setPlateauClipBounds(
-            PLATEAU_CITIES.filter((c) => loadedPlateauCities.has(c.id)).map((c) => c.bounds),
+            mod3d.PLATEAU_CITIES.filter((c) => loadedPlateauCities.has(c.id)).map((c) => c.bounds),
           );
         },
       });
@@ -660,7 +737,8 @@ async function boot(): Promise<void> {
       return handle3d;
     }
 
-    const handle2d = await createToyamaMap2D(
+    const mod2d = await import('./map/runtime2d');
+    const handle2d = await mod2d.createToyamaMap2D(
       mapEl,
       dataset,
       {
@@ -669,11 +747,15 @@ async function boot(): Promise<void> {
         signalsEnabled,
         visibleLines,
         lightingPhase: phase,
+        busStops,
+        wifiSpots,
+        wifiEnabled,
       },
       (point) => vehicle2dLayer.vehicleAt(point),
       selectVehicle,
       selectStation,
       handleEmptyMapClick,
+      selectWifi,
     );
     vehicle2dLayer.setSelected(selectedId);
     vehicle2dLayer.setNight(phase === 'night');
@@ -691,23 +773,25 @@ async function boot(): Promise<void> {
     btn.classList.toggle('is-active', match);
     btn.setAttribute('aria-pressed', String(match));
   }
+  btnMobileDim.textContent = activeDimension === '2d' ? '3Dへ' : '2D';
 
   try {
     mapHandle = await mountMap(activeDimension, initial.camera);
   } catch (error) {
+    const isAuthErr = Boolean(mapboxAuthErrCtor && error instanceof mapboxAuthErrCtor);
     if (activeDimension === '3d') {
       try {
         activeDimension = '2d';
         mapEl.innerHTML = '';
         mapHandle = await mountMap('2d', initial.camera);
         showToast(
-          error instanceof MapboxAuthorizationError
+          isAuthErr
             ? 'Mapbox の認証に失敗したため 2Dマップ（OpenFreeMap）で表示しています'
             : '3D地図の初期化に失敗したため 2Dマップ（OpenFreeMap）で表示しています',
         );
       } catch {
         showMapError(
-          error instanceof MapboxAuthorizationError
+          isAuthErr
             ? MAPBOX_AUTH_MESSAGE
             : '地図を読み込めませんでした。ネットワーク接続を確認して、再読み込みしてください。',
         );
@@ -759,6 +843,8 @@ async function boot(): Promise<void> {
       buildings3d: buildings3dEnabled,
       mountains3d: mountains3dEnabled,
       simSec: liveMode ? undefined : getJstParts(simEpochMs).secOfDay,
+      lines: [...visibleLines],
+      allLineCodes,
       camera: includeCamera
         ? {
             lng: c.lng,
@@ -782,6 +868,7 @@ async function boot(): Promise<void> {
       btn.classList.toggle('is-active', match);
       btn.setAttribute('aria-pressed', String(match));
     }
+    btnMobileDim.textContent = is2d ? '3Dへ' : '2D';
     for (const btn of [btnBuildings, btnMountains, btnTraffic]) {
       btn.disabled = is2d;
       btn.title = is2d ? '3Dモード専用の設定です' : '';
@@ -853,7 +940,7 @@ async function boot(): Promise<void> {
       updateFollowUi();
       syncUrl();
       showToast(
-        err instanceof MapboxAuthorizationError
+        mapboxAuthErrCtor && err instanceof mapboxAuthErrCtor
           ? MAPBOX_AUTH_MESSAGE
           : `${nextDim.toUpperCase()}マップへの切り替えに失敗しました`,
       );
@@ -901,19 +988,16 @@ async function boot(): Promise<void> {
   }
 
   function updateLightButtons(): void {
-    for (const btn of dimButtons) {
-    btn.addEventListener('click', () => {
-      const nextDim = btn.dataset.dim as MapDimension;
-      void switchMapDimension(nextDim);
-    });
-  }
-
-  for (const btn of lightButtons) {
+    for (const btn of lightButtons) {
       const match = btn.dataset.light === lightMode;
       btn.classList.toggle('is-active', match);
       btn.setAttribute('aria-pressed', String(match));
     }
   }
+
+  btnMobileDim.addEventListener('click', () => {
+    void switchMapDimension(activeDimension === '2d' ? '3d' : '2d');
+  });
 
   function updateWeatherButtons(): void {
     for (const btn of weatherButtons) {
@@ -939,6 +1023,24 @@ async function boot(): Promise<void> {
     simSpeedEl.textContent = simSpeed === 0 ? '一時停止' : `${simSpeed}倍速`;
   }
 
+  function buildSelectedRouteOverlay(v: ActiveVehicle | null | undefined): SelectedRouteOverlay | null {
+    if (!v) return null;
+    const trip = tripById.get(v.tripId);
+    const shape = trip ? dataset.shapes[trip.shapeId] : undefined;
+    const onRails = v.vehicleType === 'tram' || v.vehicleType === 'rail' || v.vehicleType === 'shinkansen';
+    const rawCoords = shape?.coords ?? [];
+    const coords: [number, number][] = onRails
+      ? rawCoords.map((pt) => mapHandle.railDiagram.station([v.line], pt))
+      : rawCoords;
+    const stops = v.upcomingStops.map((st, idx) => {
+      const [lng, lat] = onRails
+        ? mapHandle.railDiagram.station([v.line], [st.lng, st.lat])
+        : [st.lng, st.lat];
+      return { name: st.name, eta: formatHm(st.arrSec), lng, lat, isNext: idx === 0 };
+    });
+    return { color: v.color, coords, stops };
+  }
+
   function updateFollowUi(): void {
     const isChase = followMode === 'chase';
     const activeVehicle = selectedId ? displayedVehicles.find((v) => v.id === selectedId) : null;
@@ -951,6 +1053,7 @@ async function boot(): Promise<void> {
     }
     vehicle3dLayer?.setChaseMode(isChase);
     mapHandle.setChaseMode(isChase);
+    mapHandle.setSelectedRoute(buildSelectedRouteOverlay(activeVehicle));
     setTripodMode(isChase);
     btnFollow.classList.toggle('is-active', followMode === 'overhead');
     btnFollow.setAttribute('aria-pressed', String(followMode === 'overhead'));
@@ -1031,7 +1134,8 @@ async function boot(): Promise<void> {
       return;
     }
     stationBoardEl.hidden = false;
-    stationKindEl.textContent = selectedStation.kind === 'tram' ? '電停' : '鉄道駅';
+    stationKindEl.textContent =
+      selectedStation.kind === 'tram' ? '電停' : selectedStation.kind === 'bus' ? 'バス停' : '鉄道駅';
     stationTitleEl.textContent = selectedStation.name;
 
     const deps = computeStationDepartures({
@@ -1173,7 +1277,21 @@ async function boot(): Promise<void> {
           },
         });
       }
-      if (hits.length >= 6) break;
+      if (hits.length >= 5) break;
+    }
+
+    for (const stop of busStops) {
+      if (hits.length >= 7) break;
+      if (stop.name.toLowerCase().includes(q)) {
+        hits.push({
+          label: stop.name,
+          meta: 'バス停',
+          onPick: () => {
+            mapHandle.flyToPoint(stop.lng, stop.lat, 15.4);
+            selectStation(stop);
+          },
+        });
+      }
     }
 
     for (const line of dataset.lines) {
@@ -1193,6 +1311,35 @@ async function boot(): Promise<void> {
             }
             if (isMobile()) setSheetState('peek');
             showToast(`${line.name}を表示しました`);
+          },
+        });
+      }
+    }
+
+    const isWifiKeyword = q === 'wifi' || q === 'wi-fi' || q === 'ワイファイ' || q === 'わいふぁい';
+    let wifiAdded = 0;
+    for (const spot of wifiSpots) {
+      if (hits.length >= 10 || wifiAdded >= 3) break;
+      const matches =
+        isWifiKeyword ||
+        spot.name.toLowerCase().includes(q) ||
+        (spot.nameEn?.toLowerCase().includes(q) ?? false) ||
+        spot.address.toLowerCase().includes(q) ||
+        spot.ssid.toLowerCase().includes(q);
+      if (matches) {
+        wifiAdded++;
+        hits.push({
+          label: spot.name,
+          meta: 'Wi-Fi',
+          onPick: () => {
+            if (!wifiEnabled) {
+              wifiEnabled = true;
+              btnWifi.classList.add('is-active');
+              btnWifi.setAttribute('aria-pressed', 'true');
+              mapHandle.setWifiEnabled(true);
+            }
+            mapHandle.flyToPoint(spot.lng, spot.lat, 16.8);
+            selectWifi(spot);
           },
         });
       }
@@ -1418,6 +1565,16 @@ async function boot(): Promise<void> {
     showToast(trafficEnabled ? '渋滞情報を表示しました（緑:順調・黄:混雑・赤:渋滞）' : '渋滞情報を非表示にしました');
   });
 
+  btnWifi.addEventListener('click', () => {
+    wifiEnabled = !wifiEnabled;
+    btnWifi.classList.toggle('is-active', wifiEnabled);
+    btnWifi.setAttribute('aria-pressed', String(wifiEnabled));
+    mapHandle.setWifiEnabled(wifiEnabled);
+    showToast(
+      wifiEnabled ? `Free Wi-Fiスポットを表示しました（${wifiSpots.length}件）` : 'Free Wi-Fiスポットを非表示にしました',
+    );
+  });
+
   btnSettings.addEventListener('click', () => {
     setSettingsOpen(!settingsOpen);
   });
@@ -1475,6 +1632,7 @@ async function boot(): Promise<void> {
       rowBtn.setAttribute('aria-pressed', String(shown));
     }
     mapHandle.setLineFilter(visibleLines);
+    syncUrl();
   }
 
   for (const [code, rowBtn] of lineRowEls.entries()) {
@@ -1605,6 +1763,12 @@ async function boot(): Promise<void> {
     if (isMobile()) setSheetState('peek');
   });
 
+  btnCloseWifi.addEventListener('click', () => {
+    selectedWifi = null;
+    wifiDetailEl.hidden = true;
+    if (isMobile()) setSheetState('peek');
+  });
+
   // Global keyboard shortcuts & click-outside dismissal
   document.addEventListener('keydown', (e) => {
     const tag = (e.target as HTMLElement | null)?.tagName;
@@ -1620,7 +1784,7 @@ async function boot(): Promise<void> {
         setSettingsOpen(false);
       } else if (!searchResultsEl.hidden) {
         clearSearch();
-      } else if (selectedId || selectedStation) {
+      } else if (selectedId || selectedStation || selectedWifi) {
         clearSelection();
         if (isMobile()) setSheetState('peek');
       }
@@ -1766,13 +1930,13 @@ async function boot(): Promise<void> {
         });
         applyingFollowCam = true;
         try {
-          if (nextCam.kind === 'first-person' && mapHandle.dimension === '3d') {
+          if (nextCam.kind === 'first-person' && mapHandle.dimension === '3d' && mapboxRef) {
             if (Math.abs(nextCam.fov - appliedFov) > 0.05) {
               mapHandle.map.setVerticalFieldOfView(nextCam.fov);
               appliedFov = nextCam.fov;
             }
             const free = mapHandle.map.getFreeCameraOptions();
-            free.position = mapboxgl.MercatorCoordinate.fromLngLat(nextCam.position, nextCam.altitudeMeters);
+            free.position = mapboxRef.MercatorCoordinate.fromLngLat(nextCam.position, nextCam.altitudeMeters);
             free.setPitchBearing(nextCam.pitch, nextCam.bearing);
             mapHandle.map.setFreeCameraOptions(free);
           } else if (nextCam.kind === 'overhead') {

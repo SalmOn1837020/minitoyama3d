@@ -42,3 +42,33 @@ test('buildShareUrl serializes dim=2d and omits dim for default 3d', () => {
   assert.equal(new URL(url3d).searchParams.get('dim'), null);
   assert.equal(parseShareState(new URL(url3d).search).dimension, '3d');
 });
+
+test('shareState round-trips subset line filter and omits lines when all are visible', () => {
+  const all = ['shinkansen', 'tram_12', 'chitetsu_bus'];
+  const subsetUrl = buildShareUrl('https://example.com/', {
+    dimension: '2d',
+    liveMode: true,
+    view: 'city',
+    light: 'auto',
+    weather: 'auto',
+    buildings3d: true,
+    mountains3d: true,
+    lines: ['tram_12', 'chitetsu_bus'],
+    allLineCodes: all,
+  });
+  assert.equal(new URL(subsetUrl).searchParams.get('lines'), 'tram_12,chitetsu_bus');
+  assert.deepEqual(parseShareState(new URL(subsetUrl).search).lines, ['tram_12', 'chitetsu_bus']);
+
+  const allUrl = buildShareUrl('https://example.com/', {
+    dimension: '2d',
+    liveMode: true,
+    view: 'city',
+    light: 'auto',
+    weather: 'auto',
+    buildings3d: true,
+    mountains3d: true,
+    lines: all,
+    allLineCodes: all,
+  });
+  assert.equal(new URL(allUrl).searchParams.get('lines'), null);
+});

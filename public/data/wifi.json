@@ -1,0 +1,1533 @@
+{
+  "meta": {
+    "builtAt": "2026-12-26T16:09:39.242Z",
+    "source": "https://uedayou.net/ldapinavi/api/toyamapref-8458ebfc-03b8-477d-8356-89c516764858/01466646/sparql"
+  },
+  "spots": [
+    {
+      "id": "406662",
+      "name": "ＪＲ城端線　城端駅",
+      "nameEn": "JR Johana Line Johana Station",
+      "address": "南砺市是安385",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.9016,
+      "lat": 36.52201
+    },
+    {
+      "id": "406664",
+      "name": "ＪＲ城端線　福光駅",
+      "nameEn": "JR Johana Line Fukumitsu Station",
+      "address": "南砺市荒木5322",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.8781,
+      "lat": 36.55812
+    },
+    {
+      "id": "406665",
+      "name": "ＪＲ城端線　福野駅",
+      "nameEn": "JR Johana Line Fukuno Station",
+      "address": "南砺市松原新1767",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.9231,
+      "lat": 36.58854
+    },
+    {
+      "id": "479347",
+      "name": "JR油田駅",
+      "nameEn": "Aburaden Station",
+      "address": "砺波市三郎丸",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.9703,
+      "lat": 36.65535
+    },
+    {
+      "id": "580609",
+      "name": "ＮＩＸスポーツアカデミー",
+      "nameEn": "NIX Sports academy",
+      "address": "富山市婦中町下轡田地内",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://tasa.jp/toyama-park/",
+      "lng": 137.1811,
+      "lat": 36.66521
+    },
+    {
+      "id": "60816",
+      "name": "あいの風とやま鉄道越中大門駅",
+      "nameEn": "Ainokaze Toyama Railway Etcyu-Daimon Station",
+      "address": "富山県射水市北野1442番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/ecchudaimon",
+      "lng": 137.056,
+      "lat": 36.73374
+    },
+    {
+      "id": "60819",
+      "name": "あいの風とやま鉄道滑川駅",
+      "nameEn": "Ainokaze Toyama Railway Namerikawa Station",
+      "address": "富山県滑川市辰野548番1号",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/namerikawa",
+      "lng": 137.3486,
+      "lat": 36.76937
+    },
+    {
+      "id": "60820",
+      "name": "あいの風とやま鉄道魚津駅",
+      "nameEn": "Ainokaze Toyama Railway Uozu Station",
+      "address": "富山県魚津市釈迦堂1丁目1番",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/uozu",
+      "lng": 137.4055,
+      "lat": 36.82604
+    },
+    {
+      "id": "479348",
+      "name": "あいの風とやま鉄道呉羽駅",
+      "nameEn": "Ainokaze Toyama Railway Kureha Station",
+      "address": "富山市呉羽町1669",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/kureha",
+      "lng": 137.1657,
+      "lat": 36.71859
+    },
+    {
+      "id": "60815",
+      "name": "あいの風とやま鉄道高岡駅",
+      "nameEn": "Ainokaze Toyama Railway Takaoka Station",
+      "address": "富山県高岡市下関町6番1号",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/takaoka",
+      "lng": 137.0153,
+      "lat": 36.74127
+    },
+    {
+      "id": "60821",
+      "name": "あいの風とやま鉄道黒部駅",
+      "nameEn": "Ainokaze Toyama Railway Kurobe Station",
+      "address": "富山県黒部市天神新5番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/kurobe",
+      "lng": 137.4342,
+      "lat": 36.86995
+    },
+    {
+      "id": "60817",
+      "name": "あいの風とやま鉄道小杉駅（北口）",
+      "nameEn": "Ainokaze Toyama Railway Kosugi Station(North Gate)",
+      "address": "富山県射水市三ヶ4156-2",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/kosugi",
+      "lng": 137.056,
+      "lat": 36.73374
+    },
+    {
+      "id": "60822",
+      "name": "あいの風とやま鉄道生地駅",
+      "nameEn": "Ainokaze Toyama Railway Ikuji Station",
+      "address": "富山県黒部市吉田4303番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/ikuji",
+      "lng": 137.42666,
+      "lat": 36.90601
+    },
+    {
+      "id": "60814",
+      "name": "あいの風とやま鉄道西高岡駅",
+      "nameEn": "Ainokaze Toyama Railway Nishi-Takaoka Station",
+      "address": "富山県高岡市立野高池町319番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/nishitakaoka",
+      "lng": 136.9651,
+      "lat": 36.72429
+    },
+    {
+      "id": "60812",
+      "name": "あいの風とやま鉄道石動駅",
+      "nameEn": "Ainokaze Toyama Railway Isurugi Station",
+      "address": "富山県小矢部市石動町11番10号",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/isurugi",
+      "lng": 136.865,
+      "lat": 36.67248
+    },
+    {
+      "id": "60823",
+      "name": "あいの風とやま鉄道入善駅",
+      "nameEn": "Ainokaze Toyama Railway Nyuzen Station",
+      "address": "富山県下新川郡入善町入膳6987-2番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/nyuzen",
+      "lng": 137.5559,
+      "lat": 36.94128
+    },
+    {
+      "id": "60824",
+      "name": "あいの風とやま鉄道泊駅",
+      "nameEn": "Ainokaze Toyama Railway Tomari Station",
+      "address": "富山県下新川郡朝日町平柳631番",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/tomari",
+      "lng": 137.5559,
+      "lat": 36.95195
+    },
+    {
+      "id": "60818",
+      "name": "あいの風とやま鉄道富山駅（北口）",
+      "nameEn": "Ainokaze Toyama Railway Toyama Station(North Gate)",
+      "address": "富山県富山市明輪町1番227",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/toyama",
+      "lng": 137.212,
+      "lat": 36.70148
+    },
+    {
+      "id": "60813",
+      "name": "あいの風とやま鉄道福岡駅",
+      "nameEn": "Ainokaze Toyama Railway Fukuoka Station",
+      "address": "富山県高岡市福岡町下蓑321番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://ainokaze.co.jp/guide/fukuoka",
+      "lng": 136.9316,
+      "lat": 36.70831
+    },
+    {
+      "id": "580410",
+      "name": "アローザ温泉来夢（ホテルIOXクルム）",
+      "nameEn": "ArozaHotspring",
+      "address": "南砺市才川七字荒川9-5",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.8484,
+      "lat": 36.52282
+    },
+    {
+      "id": "398918",
+      "name": "イタセンパラ保護池",
+      "nameEn": "The Itasenpara Bitterling Captive Breeding Pond",
+      "address": "氷見市惣領字大谷内2933",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.9448,
+      "lat": 36.80682
+    },
+    {
+      "id": "478696",
+      "name": "ウエストプラザ（ユウタウン総曲輪）",
+      "nameEn": "WESTPLAZA",
+      "address": "富山市総曲輪3丁目10番6号",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2116,
+      "lat": 36.68983
+    },
+    {
+      "id": "398484",
+      "name": "おわらサーキット",
+      "nameEn": "owara Circuit",
+      "address": "富山市八尾町平林72-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.coomac.jp/owara/",
+      "lng": 137.1075,
+      "lat": 36.607
+    },
+    {
+      "id": "60789",
+      "name": "きときと市場とやマルシェ",
+      "nameEn": "Toyamarche",
+      "address": "富山市明輪町1番220号",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.toyamarche.jp/",
+      "lng": 137.2125,
+      "lat": 36.70116
+    },
+    {
+      "id": "580517",
+      "name": "ケーブルテレビ富山アピタ東店",
+      "nameEn": "Cable TV Toyama Apita higashi",
+      "address": "富山県富山市上冨居3丁目8-38",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2407,
+      "lat": 36.70891
+    },
+    {
+      "id": "580516",
+      "name": "ケーブルテレビ富山アピタ富山店",
+      "nameEn": "Cable TV Toyama apita Toyama",
+      "address": "富山県富山市上袋100-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2116,
+      "lat": 36.66077
+    },
+    {
+      "id": "580405",
+      "name": "ささみね",
+      "nameEn": "Sasamine",
+      "address": "富山市山田赤目谷31-28",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.0655,
+      "lat": 36.58015
+    },
+    {
+      "id": "399121",
+      "name": "セントラム",
+      "nameEn": "Toyama City Tram(Loop Line)",
+      "address": "富山市明輪町1-225",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2134,
+      "lat": 36.70145
+    },
+    {
+      "id": "60826",
+      "name": "つるぎの味蔵",
+      "nameEn": "Tsurugi no Ajikura",
+      "address": "富山県中新川郡上市町広野2488",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://tsurugi-ajikura.com/",
+      "lng": 137.3834,
+      "lat": 36.718
+    },
+    {
+      "id": "399182",
+      "name": "つるぎ恋月",
+      "nameEn": "Turugikoiduki",
+      "address": "中新川郡上市町湯上野1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.tsurugi-koizuki.com/",
+      "lng": 137.3719,
+      "lat": 36.69713
+    },
+    {
+      "id": "399890",
+      "name": "ととやま",
+      "nameEn": "Totoyama",
+      "address": "富山市新富町1-2-3",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.ikiiki-toyama.co.jp/",
+      "lng": 137.2122,
+      "lat": 36.69968
+    },
+    {
+      "id": "580606",
+      "name": "とやま駅南図書館ぶらり",
+      "nameEn": "Toyama Station South Library burari",
+      "address": "富山市新富町1-2-3",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2129,
+      "lat": 36.69981
+    },
+    {
+      "id": "399891",
+      "name": "とやま市民交流館",
+      "nameEn": "Toyama Citizen Cultural Exchange Center",
+      "address": "富山市新富町1-2-3　CiCビル3階",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.city.toyama.toyama.jp/shiminseikatsubu/koryukan/toyamashiminkoryukan.html",
+      "lng": 137.2122,
+      "lat": 36.69968
+    },
+    {
+      "id": "580617",
+      "name": "なないろKAN",
+      "nameEn": "nanairokan",
+      "address": "下新川郡朝日町横水300番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.asahimachi.com/nanairo/",
+      "lng": 137.5524,
+      "lat": 36.92047
+    },
+    {
+      "id": "399046",
+      "name": "ひみ漁業交流館　魚々座",
+      "nameEn": "Himi Fishery Network Gallery TOTOZA",
+      "address": "氷見市中央町7-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://himi-totoza.com/",
+      "lng": 136.9893,
+      "lat": 36.86091
+    },
+    {
+      "id": "398480",
+      "name": "ほたるいかミュージアム",
+      "nameEn": "Firefly Squid Museum",
+      "address": "富山県滑川市中川原410",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://hotaruikamuseum.com/",
+      "lng": 137.3444,
+      "lat": 36.77447
+    },
+    {
+      "id": "580618",
+      "name": "ホテル寺尾温泉",
+      "nameEn": "Terao Hot spring",
+      "address": "富山県砺波市井栗谷1513",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "https://teraoonsen.com/",
+      "lng": 137.0228,
+      "lat": 36.6005
+    },
+    {
+      "id": "478359",
+      "name": "まちなか総合ケアセンター",
+      "nameEn": "Toyama City Machinaka Integrated Community Care Center",
+      "address": "富山市総曲輪4-4-8",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://machinaka-care.city.toyama.lg.jp/",
+      "lng": 137.21,
+      "lat": 36.69054
+    },
+    {
+      "id": "580449",
+      "name": "マリエとやま",
+      "nameEn": "Marier Toyama",
+      "address": "富山県富山市桜町一丁目1番61号",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.marier-toyama.co.jp/",
+      "lng": 137.21397,
+      "lat": 36.70052
+    },
+    {
+      "id": "580771",
+      "name": "みくりが池温泉荘",
+      "nameEn": "Mikurigaike Onsen",
+      "address": "富山県中新川郡立山町室堂平",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.mikuri.com/",
+      "lng": 137.5963,
+      "lat": 36.58188
+    },
+    {
+      "id": "406679",
+      "name": "ヨッテカーレ城端",
+      "nameEn": "yottekare-johana",
+      "address": "南砺市立野原東1508",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.yottekare-johana.com/",
+      "lng": 136.8719,
+      "lat": 36.50072
+    },
+    {
+      "id": "580604",
+      "name": "ラーメン古久龍",
+      "nameEn": "Ramen Kokuryu",
+      "address": "富山市清水元町3-7",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2321,
+      "lat": 36.68831
+    },
+    {
+      "id": "580603",
+      "name": "レクサスＣＰＯ富山店",
+      "nameEn": "LEXUSCPOToyama",
+      "address": "富山市西長江1-2-6",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2349,
+      "lat": 36.69511
+    },
+    {
+      "id": "580602",
+      "name": "レクサス富山店",
+      "nameEn": "LEXUSToyama",
+      "address": "富山市田中町5-2-6",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2412,
+      "lat": 36.69586
+    },
+    {
+      "id": "398078",
+      "name": "一の滝駐車場",
+      "nameEn": "Ichinotaki,parking",
+      "address": "小矢部市名ケ滝",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.oyabe.info/",
+      "lng": 136.8476,
+      "lat": 36.71403
+    },
+    {
+      "id": "399044",
+      "name": "一般社団法人　氷見市観光協会",
+      "nameEn": "Himi Tourism Association",
+      "address": "氷見市伊勢大町1-12-18",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.kitokitohimi.com/",
+      "lng": 136.9906,
+      "lat": 36.84964
+    },
+    {
+      "id": "398077",
+      "name": "稲葉山山頂休憩所",
+      "nameEn": "Rest House at the top of Mt.inaba",
+      "address": "小矢部市田川165",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.oyabe.info/",
+      "lng": 136.8756,
+      "lat": 36.707
+    },
+    {
+      "id": "580610",
+      "name": "越中宮崎駅前",
+      "nameEn": "ECHUMIYAZAKI Station",
+      "address": "下新川郡朝日町宮崎3239",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.5982,
+      "lat": 36.97394
+    },
+    {
+      "id": "399901",
+      "name": "下山芸術の森発電所美術館",
+      "nameEn": "Nizayama Museum",
+      "address": "下新川郡入善町下山364-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "https://www.town.nyuzen.toyama.jp/cosmo/kyoiku/bunka/bijutsukan/bijutsukan/index.html",
+      "lng": 137.5314,
+      "lat": 36.90715
+    },
+    {
+      "id": "399157",
+      "name": "海の駅「蜃気楼」",
+      "nameEn": "The Marine Station:\"Mirage\"(Shinkiro)",
+      "address": "魚津市村木堤防割2500-2",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.shinkirou.jp",
+      "lng": 137.3938,
+      "lat": 36.825
+    },
+    {
+      "id": "580762",
+      "name": "海王丸パーク",
+      "nameEn": "Kaioumaru Park",
+      "address": "射水市海王町8",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.kaiwomaru.jp/",
+      "lng": 137.1015,
+      "lat": 36.78431
+    },
+    {
+      "id": "398904",
+      "name": "海洋深層水活用施設",
+      "nameEn": "Deep-Sea Water Facilities",
+      "address": "富山県下新川郡入善町下飯野251-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.town.nyuzen.toyama.jp/shinsousui/shisetsu/shizen/shinsosuipark.html",
+      "lng": 137.4361,
+      "lat": 36.9297
+    },
+    {
+      "id": "406775",
+      "name": "街かどサロンふれあい",
+      "nameEn": "Machikado salon  Fureai Rest area",
+      "address": "小矢部市石動町３‐２",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.shokoren-toyama.or.jp/~oyabe/privateweb/fureai/fureai.htm",
+      "lng": 136.8646,
+      "lat": 36.6744
+    },
+    {
+      "id": "478045",
+      "name": "楽今日館",
+      "nameEn": "Rakkyokan",
+      "address": "富山市岩稲26-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.rakkyokan.com",
+      "lng": 137.2273,
+      "lat": 36.54763
+    },
+    {
+      "id": "398481",
+      "name": "滑川市観光案内所",
+      "nameEn": "Namerikawa tourist information office",
+      "address": "滑川市坪川新90",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://namerikawa-kankou.jp",
+      "lng": 137.3452,
+      "lat": 36.77512
+    },
+    {
+      "id": "398482",
+      "name": "滑川市民交流プラザ",
+      "nameEn": "Namerikawa Civic Exchange Plaza",
+      "address": "滑川市吾妻町426",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://plaza.bunspo-namerikawa.jp/",
+      "lng": 137.3448,
+      "lat": 36.76841
+    },
+    {
+      "id": "580616",
+      "name": "環境ふれあい施設らくちーの",
+      "nameEn": "rakuchino",
+      "address": "下新川郡朝日町舟川新35",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.rakuchino.jp/",
+      "lng": 137.5417,
+      "lat": 36.93957
+    },
+    {
+      "id": "580605",
+      "name": "観光列車一万三千尺物語",
+      "nameEn": "Tourist train ichimansanzenjyakumonogatari",
+      "address": "富山市上赤江411",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.237,
+      "lat": 36.70937
+    },
+    {
+      "id": "580768",
+      "name": "関西電力株式会社関電トンネルトロリーバス・黒部ダム駅",
+      "nameEn": "kurobedamu",
+      "address": "富山県中新川郡立山町芦峅寺",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.kurobe-dam.com/",
+      "lng": 137.6646,
+      "lat": 36.56653
+    },
+    {
+      "id": "399160",
+      "name": "魚津駅前観光案内所",
+      "nameEn": "UOZU Tourist Information",
+      "address": "魚津市釈迦堂1-1-2",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.4059,
+      "lat": 36.82582
+    },
+    {
+      "id": "399159",
+      "name": "魚津埋没林博物館",
+      "nameEn": "Uozu Buried Forest Museum",
+      "address": "魚津市釈迦堂814",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.city.uozu.toyama.jp/nekkolnd/",
+      "lng": 137.395,
+      "lat": 36.82253
+    },
+    {
+      "id": "61085",
+      "name": "金屋町金属工芸工房　かんか",
+      "nameEn": "Kanka Metalcraft Studio",
+      "address": "富山県高岡市金屋町５－１５",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "https://www.facebook.com/kanayamachi.kanka",
+      "lng": 137.0049,
+      "lat": 36.74923
+    },
+    {
+      "id": "398907",
+      "name": "九殿浜休憩所",
+      "nameEn": "Kudenhama Rest House",
+      "address": "氷見市大境地内",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.0308,
+      "lat": 36.9224
+    },
+    {
+      "id": "580408",
+      "name": "倶利伽羅県定公園展望台",
+      "nameEn": "KurikaraObservation deck",
+      "address": "小矢部市埴生",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.8156,
+      "lat": 36.6635
+    },
+    {
+      "id": "398079",
+      "name": "倶利伽羅源平の郷　埴生口",
+      "nameEn": "Hanyuguchi Rest House at Kurikara-Genpei Village",
+      "address": "小矢部市埴生2996-5",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.oyabe.info/",
+      "lng": 136.8515,
+      "lat": 36.66581
+    },
+    {
+      "id": "399904",
+      "name": "健康交流プラザサンウェル",
+      "nameEn": "Sanwel",
+      "address": "下新川郡入善町上野2793-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.town.nyuzen.toyama.jp/sanwel/kenko/fukushi/fukushi/sanwel/index.html",
+      "lng": 137.5018,
+      "lat": 36.92345
+    },
+    {
+      "id": "580409",
+      "name": "五箇山合掌の里",
+      "nameEn": "Gkkayamagasyounosato",
+      "address": "南砺市菅沼855",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.8795,
+      "lat": 36.40102
+    },
+    {
+      "id": "580613",
+      "name": "五叉路Cross Five",
+      "nameEn": "Cross Five",
+      "address": "下新川郡朝日町道下1133",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "https://gosaroj.com/",
+      "lng": 137.5596,
+      "lat": 36.95697
+    },
+    {
+      "id": "398477",
+      "name": "高岡テクノドーム",
+      "nameEn": "Takaoka Techno Dome",
+      "address": "高岡市二塚322-5",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.technodome.or.jp/",
+      "lng": 137.0181,
+      "lat": 36.72184
+    },
+    {
+      "id": "61086",
+      "name": "高岡市鋳物資料館",
+      "nameEn": "Takaoka Casting Museum",
+      "address": "富山県高岡市金屋町１－５",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.senmaike.net/kanaya/machi/machi-siryoukan.html",
+      "lng": 137.0062,
+      "lat": 36.75056
+    },
+    {
+      "id": "61084",
+      "name": "国宝　高岡山　瑞龍寺",
+      "nameEn": "National Treasure Zuiryuji Temple",
+      "address": "富山県高岡市関本町35",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.zuiryuji.jp/",
+      "lng": 137.0105,
+      "lat": 36.73559
+    },
+    {
+      "id": "406147",
+      "name": "黒部峡谷鉄道　宇奈月駅",
+      "nameEn": "Kurobe Gorge Railway Unazuki Station",
+      "address": "黒部市黒部峡谷口9",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.kurotetu.co.jp",
+      "lng": 137.5859,
+      "lat": 36.81502
+    },
+    {
+      "id": "406148",
+      "name": "黒部峡谷鉄道　黒薙駅",
+      "nameEn": "Kurobe Gorge Railway Kuronagi Station",
+      "address": "黒部市宇奈月町黒部　黒薙",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.6251,
+      "lat": 36.78655
+    },
+    {
+      "id": "406149",
+      "name": "黒部峡谷鉄道　鐘釣駅",
+      "nameEn": "Kurobe Gorge Railway Kanetsuri Station",
+      "address": "黒部市宇奈月町黒部　鐘釣",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.kurotetu.co.jp",
+      "lng": 137.6514,
+      "lat": 36.73443
+    },
+    {
+      "id": "406150",
+      "name": "黒部峡谷鉄道　欅平駅",
+      "nameEn": "Kurobe Gorge Railway Keyakidaira Station",
+      "address": "富山県黒部市宇奈月町黒部　欅平",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.kurotetu.co.jp",
+      "lng": 137.6578,
+      "lat": 36.69648
+    },
+    {
+      "id": "580772",
+      "name": "室堂山荘",
+      "nameEn": "murodou sansou",
+      "address": "富山県中新川郡室堂平",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://murodou.co.jp/",
+      "lng": 137.6009,
+      "lat": 36.57769
+    },
+    {
+      "id": "580564",
+      "name": "射水市役所",
+      "nameEn": "imizu city Hall",
+      "address": "富山県射水市新開発410-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.0753,
+      "lat": 36.73046
+    },
+    {
+      "id": "478421",
+      "name": "舟橋村立図書館",
+      "nameEn": "Funahashi Village Library",
+      "address": "富山県中新川郡舟橋村竹内602",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.vill.funahashi.toyama.jp/facility/library/",
+      "lng": 137.3066,
+      "lat": 36.70566
+    },
+    {
+      "id": "399902",
+      "name": "舟見山自然公園",
+      "nameEn": "Funami Mountian Nature Park",
+      "address": "下新川郡入善町舟見2",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.5595,
+      "lat": 36.88282
+    },
+    {
+      "id": "580611",
+      "name": "舟川べり",
+      "nameEn": "Fnakawaberi",
+      "address": "下新川郡朝日町舟川新",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.5401,
+      "lat": 36.93848
+    },
+    {
+      "id": "580407",
+      "name": "小矢部サイクリングターミナル",
+      "nameEn": "OyabeCyclingTerminal",
+      "address": "小矢部市浅地字浄土寺119-9",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.8738,
+      "lat": 36.62252
+    },
+    {
+      "id": "399895",
+      "name": "庄川水記念公園庄川特産館",
+      "nameEn": "Shogawa Mizukinen Park,Shogawa Tokusan-Kan",
+      "address": "砺波市庄川町金屋1550",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://yokoso.city.tonami.toyama.jp/kanko/www/sightseeing/detail.jsp?id=7168",
+      "lng": 136.9944,
+      "lat": 36.57375
+    },
+    {
+      "id": "399896",
+      "name": "庄川船舶",
+      "nameEn": "Shogawa Excursion Ship Boarding Gate",
+      "address": "砺波市庄川町小牧27",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.shogawa-yuran.co.jp/index.html",
+      "lng": 137.0087,
+      "lat": 36.55396
+    },
+    {
+      "id": "61483",
+      "name": "称名平休憩所",
+      "nameEn": "Syomyodaira rest house",
+      "address": "富山県中新川郡立山町芦峅寺字ブナ坂外11国有林",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.5078,
+      "lat": 36.57958
+    },
+    {
+      "id": "60828",
+      "name": "上市町まちなか交流プラザ",
+      "nameEn": "Kamiichi-machi Machinaka-Kouryuu-Puraza",
+      "address": "富山県中新川郡上市町西中町11",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.comeal.com/",
+      "lng": 137.3632,
+      "lat": 36.7057
+    },
+    {
+      "id": "60827",
+      "name": "上市町観光案内所",
+      "nameEn": "Kamiichi-machi Tourist Information",
+      "address": "富山県中新川郡上市町若杉3",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "https://www.kamiichi.jp/",
+      "lng": 137.3568,
+      "lat": 36.70809
+    },
+    {
+      "id": "60829",
+      "name": "上市町文化研修センター",
+      "nameEn": "Kamiichi-machi Machinaka-Kouryuu-Puraza",
+      "address": "富山県中新川郡上市町西中町11",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www1.town.kamiichi.toyama.jp/",
+      "lng": 137.3614,
+      "lat": 36.7057
+    },
+    {
+      "id": "580764",
+      "name": "森記念秋水美術館",
+      "nameEn": "MORI SHUSUI MUSEUM OF ART",
+      "address": "富山県富山市千石町1丁目3番6号",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.mori-shusui-museum.jp/",
+      "lng": 137.2118,
+      "lat": 36.68741
+    },
+    {
+      "id": "399899",
+      "name": "杉沢の沢スギ・沢スギ自然館",
+      "nameEn": "Sawasugi",
+      "address": "下新川郡入善町吉原950",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "https://www.town.nyuzen.toyama.jp/bunka/shisetsu/shizen/sawasugi.html",
+      "lng": 137.4724,
+      "lat": 36.94138
+    },
+    {
+      "id": "580406",
+      "name": "大学コンソーシアム",
+      "nameEn": "CollegeConsortium",
+      "address": "富山市新富町1-2-3CiCビル5階",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2122,
+      "lat": 36.69968
+    },
+    {
+      "id": "580612",
+      "name": "朝日ヒスイ海岸オートキャンプ場",
+      "nameEn": "Asahihisui camp site",
+      "address": "下新川郡朝日町境151",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.town.asahi.toyama.jp/buntai/camp/hisui.html",
+      "lng": 137.6041,
+      "lat": 36.97518
+    },
+    {
+      "id": "399047",
+      "name": "朝日山公園",
+      "nameEn": "Asahiyama Park",
+      "address": "氷見市惣領1927",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.9825,
+      "lat": 36.85433
+    },
+    {
+      "id": "580615",
+      "name": "朝日町図書館",
+      "nameEn": "Asahi library",
+      "address": "下新川郡朝日町沼保969番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://lib.town.asahi.toyama.jp/",
+      "lng": 137.5607,
+      "lat": 36.95587
+    },
+    {
+      "id": "580614",
+      "name": "朝日町文化体育センターサンリーナ",
+      "nameEn": "Sanrina Gymnasium",
+      "address": "下新川郡朝日町越306",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.town.asahi.toyama.jp/buntai/sunrena/sunrena.html",
+      "lng": 137.5646,
+      "lat": 36.94452
+    },
+    {
+      "id": "399161",
+      "name": "電鉄魚津駅",
+      "nameEn": "Dentetsu-Uozu Station",
+      "address": "魚津市文化町10番３号",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.chitetsu.co.jp/",
+      "lng": 137.4004,
+      "lat": 36.81524
+    },
+    {
+      "id": "60810",
+      "name": "電鉄富山駅",
+      "nameEn": "Dentetsu-Toyama Station",
+      "address": "富山県富山市桜町１丁目１番１号",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.chitetsu.co.jp/",
+      "lng": 137.2142,
+      "lat": 36.7007
+    },
+    {
+      "id": "478357",
+      "name": "砺波市健康福祉施設ゆずの郷やまぶき",
+      "nameEn": "health and welfare facilities yuzunosato yamabuki",
+      "address": "富山県砺波市庄川町庄5134-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://shogawakyou.com/yamabuki/",
+      "lng": 136.9926,
+      "lat": 36.5811
+    },
+    {
+      "id": "399892",
+      "name": "砺波市文化会館",
+      "nameEn": "Tonami City Culture Center",
+      "address": "砺波市花園町1-32",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://tonamibunka.or.jp/bunka/index.html",
+      "lng": 136.9606,
+      "lat": 36.64082
+    },
+    {
+      "id": "398478",
+      "name": "湯神子温泉",
+      "nameEn": "yunomiko onsen",
+      "address": "中新川郡上市町湯神子25",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.yunomiko.com",
+      "lng": 137.3676,
+      "lat": 36.68931
+    },
+    {
+      "id": "399907",
+      "name": "南砺市クリエータープラザ　桜クリエ",
+      "nameEn": "Nanto City Creator Plaza SAKURA CREA",
+      "address": "南砺市立野原東1514-18",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://sakura-crea.jp/",
+      "lng": 136.8729,
+      "lat": 36.50186
+    },
+    {
+      "id": "399900",
+      "name": "入善町総合体育館",
+      "nameEn": "Nyuzen Gymnasium",
+      "address": "富山県下新川郡入善町入膳468",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "https://www.town.nyuzen.toyama.jp/taiiku/shisetsu/sport/so-taiikukan/index.html",
+      "lng": 137.5036,
+      "lat": 36.92397
+    },
+    {
+      "id": "399903",
+      "name": "入善町民会館",
+      "nameEn": "Nyuzen Town Hall",
+      "address": "下新川郡入善町入膳3200",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "https://www.town.nyuzen.toyama.jp/cosmo/kyoiku/bunka/kominkan/cosmohall/index.html",
+      "lng": 137.5017,
+      "lat": 36.93428
+    },
+    {
+      "id": "398919",
+      "name": "氷見市いきいき元気館",
+      "nameEn": "Himi City Iki-Iki Genkikan Hall",
+      "address": "氷見市中央町12-21",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.9844,
+      "lat": 36.85939
+    },
+    {
+      "id": "399048",
+      "name": "氷見市ふれあいスポーツセンター",
+      "nameEn": "Himi City Fureai Sports Center",
+      "address": "氷見市鞍川43-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.9742,
+      "lat": 36.85269
+    },
+    {
+      "id": "399045",
+      "name": "氷見市海浜植物園",
+      "nameEn": "Himi Seaside Botanical Garden",
+      "address": "氷見市柳田3583",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.himi-kaihin.com/",
+      "lng": 137.0046,
+      "lat": 36.83701
+    },
+    {
+      "id": "399043",
+      "name": "氷見市潮風ギャラリー（藤子不二雄アートコレクション）",
+      "nameEn": "Himi City Shiokaze Gallery (Fujiko Fujio A Art Collection)",
+      "address": "氷見市中央町3-4",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.9873,
+      "lat": 36.85916
+    },
+    {
+      "id": "398914",
+      "name": "氷見市文化財センター",
+      "nameEn": "Himi City Cultural Properties Center",
+      "address": "氷見市中田645",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.0258,
+      "lat": 36.93789
+    },
+    {
+      "id": "580989",
+      "name": "氷見市役所",
+      "nameEn": "Himi City Hall",
+      "address": "氷見市鞍川1060",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.city.himi.toyama.jp/",
+      "lng": 136.9723,
+      "lat": 36.85611
+    },
+    {
+      "id": "399049",
+      "name": "氷見市立博物館",
+      "nameEn": "Himi City Museum",
+      "address": "氷見市本町4-9",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www2.city.himi.toyama.jp/museum",
+      "lng": 136.9869,
+      "lat": 36.85299
+    },
+    {
+      "id": "398479",
+      "name": "富岩水上ライン　船舶「fugan」「sora」",
+      "nameEn": "fugan suijo-line ship fugan,sora",
+      "address": "富山市湊入船町1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://fugan-suijo-line.jp/",
+      "lng": 137.2114,
+      "lat": 36.70967
+    },
+    {
+      "id": "580402",
+      "name": "富山スケートセンター",
+      "nameEn": "ToyamaSkatingCenter",
+      "address": "富山市萩原445",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.197,
+      "lat": 36.66642
+    },
+    {
+      "id": "580404",
+      "name": "富山トヨタランドマーク・ソティ店",
+      "nameEn": "ToyamaToyota",
+      "address": "富山市千歳町2-5-26",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2207,
+      "lat": 36.69752
+    },
+    {
+      "id": "580775",
+      "name": "富山駅バス・タクシー案内所",
+      "nameEn": "Toyama Station Bus and Taxi Information Center",
+      "address": "富山県富山市明輪町",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2128,
+      "lat": 36.70122
+    },
+    {
+      "id": "61313",
+      "name": "富山駅総合案内所（とやまえきそうごうあんないしょ）",
+      "nameEn": "Toyama Information Center",
+      "address": "富山市明輪町1-227",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.213,
+      "lat": 36.70158
+    },
+    {
+      "id": "398921",
+      "name": "富山空港ターミナルビル",
+      "nameEn": "Toyama Airport Terminal Building",
+      "address": "富山市秋ケ島30番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.toyama-airport.co.jp/",
+      "lng": 137.1895,
+      "lat": 36.64376
+    },
+    {
+      "id": "406802",
+      "name": "富山県高岡総合プール",
+      "nameEn": "Toyama Prefectural Swimming Pool Complex",
+      "address": "高岡市八ヶ88番地の1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.sportsnet.pref.toyama.jp/member/takaokapool/",
+      "lng": 137.023,
+      "lat": 36.77227
+    },
+    {
+      "id": "399125",
+      "name": "富山県水墨美術館",
+      "nameEn": "The Suiboku Museum , Toyama",
+      "address": "富山市五福777",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.pref.toyama.jp/branches/3044/3044.htm",
+      "lng": 137.1965,
+      "lat": 36.69906
+    },
+    {
+      "id": "406801",
+      "name": "富山県西部体育センター",
+      "nameEn": "Toyama Seibu Sports Center",
+      "address": "砺波市柳瀬241番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.sportsnet.pref.toyama.jp/member/seibu/",
+      "lng": 137.0003,
+      "lat": 36.64238
+    },
+    {
+      "id": "399897",
+      "name": "富山県西部体育センター",
+      "nameEn": "Toyama Seibu Sports Center",
+      "address": "砺波市柳瀬241",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.sportsnet.pref.toyama.jp/member/seibu/",
+      "lng": 136.9995,
+      "lat": 36.64146
+    },
+    {
+      "id": "406800",
+      "name": "富山県総合体育センター",
+      "nameEn": "Toyama Consolidated Sports Center",
+      "address": "富山市秋ヶ島183番地",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.sportsnet.pref.toyama.jp/member/sougou/",
+      "lng": 137.1908,
+      "lat": 36.64389
+    },
+    {
+      "id": "478262",
+      "name": "富山県中央自動車学校",
+      "nameEn": "Toyamaken Tyuou jidousya gakkou",
+      "address": "富山市婦中町田島1122",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://chuo-driving.com/",
+      "lng": 137.1799,
+      "lat": 36.66941
+    },
+    {
+      "id": "478367",
+      "name": "富山県美術館",
+      "nameEn": "Toyama Prefectural Museum of Art and Design",
+      "address": "富山県富山市木場町3-20",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://tad-toyama.jp/",
+      "lng": 137.2104,
+      "lat": 36.71103
+    },
+    {
+      "id": "399151",
+      "name": "富山県富岩運河環水公園",
+      "nameEn": "Toyama Prefecture Fugan Canal Kansui Park",
+      "address": "富山市湊入船町",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.kansui-park.jp/",
+      "lng": 137.2128,
+      "lat": 36.70972
+    },
+    {
+      "id": "60825",
+      "name": "富山県民会館",
+      "nameEn": "Toyama Prefectural Civic Centre",
+      "address": "富山県富山市新総曲輪4-18",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.bunka-toyama.jp/kenminkaikan/",
+      "lng": 137.2123,
+      "lat": 36.69565
+    },
+    {
+      "id": "399150",
+      "name": "富山県立山博物館",
+      "nameEn": "TATEYAMA Museum of TOYAMA",
+      "address": "中新川郡立山町芦峅寺93-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.pref.toyama.jp/branches/3043/home.html",
+      "lng": 137.3934,
+      "lat": 36.58272
+    },
+    {
+      "id": "399126",
+      "name": "富山県立図書館",
+      "nameEn": "Toyama Prefectural Library",
+      "address": "富山市茶屋町206-3",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.lib.pref.toyama.jp/",
+      "lng": 137.1808,
+      "lat": 36.71113
+    },
+    {
+      "id": "60830",
+      "name": "富山県流通センター",
+      "nameEn": "FLAMINGO JAPAN",
+      "address": "富山県富山市城北町15-15",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.kaitori-trc.co.jp/",
+      "lng": 137.2213,
+      "lat": 36.69929
+    },
+    {
+      "id": "399118",
+      "name": "富山国際会議場前",
+      "nameEn": "Toyama International Conference Center",
+      "address": "富山市大手町1-2",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.211,
+      "lat": 36.69154
+    },
+    {
+      "id": "580403",
+      "name": "富山産業展示館",
+      "nameEn": "TechnoHall",
+      "address": "富山市友杉1682",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.1972,
+      "lat": 36.64066
+    },
+    {
+      "id": "399152",
+      "name": "富山市ガラス美術館",
+      "nameEn": "Toyama Glass Art Museum",
+      "address": "富山市西町5-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.215,
+      "lat": 36.68854
+    },
+    {
+      "id": "399167",
+      "name": "富山市スポーツ・カヌーセンター",
+      "nameEn": "Toyama City Sports Canoe Center",
+      "address": "富山市八尾町高熊10-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.1256,
+      "lat": 36.57486
+    },
+    {
+      "id": "580767",
+      "name": "富山市まちなか観光案内所",
+      "nameEn": "Official Toyama City Travel Guide",
+      "address": "富山県富山市本丸1-45",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.toyamashi-kankoukyoukai.jp/",
+      "lng": 137.2125,
+      "lat": 36.6934
+    },
+    {
+      "id": "580763",
+      "name": "富山市科学博物館",
+      "nameEn": "TOYAMA SAIENNSU MUSEUM",
+      "address": "富山県富山市西中野町1-8-31",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.tsm.toyama.toyama.jp/",
+      "lng": 137.211,
+      "lat": 36.68066
+    },
+    {
+      "id": "580608",
+      "name": "富山市芸術文化ホール",
+      "nameEn": "AUBADE HALL",
+      "address": "富山市牛島町9-28",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.aubade.or.jp/",
+      "lng": 137.2129,
+      "lat": 36.70383
+    },
+    {
+      "id": "580443",
+      "name": "富山市総合体育館",
+      "nameEn": "Toyama City Gymnasium",
+      "address": "富山県富山市湊入船町12-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.city.toyama.toyama.jp/shiminseikatsubu/supotsukenkouka/taiikukan/shisogotaiikukan.html",
+      "lng": 137.2138,
+      "lat": 36.70692
+    },
+    {
+      "id": "399119",
+      "name": "富山市民プラザ前",
+      "nameEn": "Toyama Civic Plaza Ensemble Hall",
+      "address": "富山市大手町6-14",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2109,
+      "lat": 36.69043
+    },
+    {
+      "id": "399120",
+      "name": "富山市役所前",
+      "nameEn": "Toyama City Hall",
+      "address": "富山市新桜町7-38",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2134,
+      "lat": 36.69598
+    },
+    {
+      "id": "580770",
+      "name": "富山市役所展望台",
+      "nameEn": "Toyama city hall outlook",
+      "address": "富山県富山市新桜町7番38号",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.city.toyama.toyama.jp/index.html",
+      "lng": 137.2137,
+      "lat": 36.6959
+    },
+    {
+      "id": "580990",
+      "name": "富山市立図書館本館",
+      "nameEn": "Toyama City Public Library",
+      "address": "富山市西町5-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.library.toyama.toyama.jp/",
+      "lng": 137.2147,
+      "lat": 36.68871
+    },
+    {
+      "id": "399117",
+      "name": "富山城址公園",
+      "nameEn": "Toyama Castle Park",
+      "address": "富山市本丸1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2112,
+      "lat": 36.69344
+    },
+    {
+      "id": "398913",
+      "name": "富山大学理学部・氷見市連携研究室",
+      "nameEn": "The Faculty of Science, University of Toyama, and Himi Collaborative",
+      "address": "氷見市惣領1927",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.9434,
+      "lat": 36.79713
+    },
+    {
+      "id": "580992",
+      "name": "富山地方鉄道岩峅寺駅",
+      "nameEn": "TOYAMA CHIHOU RAILWAY IWAKURAJI STATION",
+      "address": "富山県中新川郡立山町岩峅寺105-4",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "https://www.chitetsu.co.jp/english/jp/",
+      "lng": 137.3171,
+      "lat": 36.60109
+    },
+    {
+      "id": "580991",
+      "name": "富山地方鉄道寺田駅",
+      "nameEn": "TOYAMA CHIHOU RAILWAY TERADA STATION",
+      "address": "富山県中新川郡立山町浦田257",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "https://www.chitetsu.co.jp/english/jp/",
+      "lng": 137.3196,
+      "lat": 36.69817
+    },
+    {
+      "id": "398483",
+      "name": "北日本自動車学校",
+      "nameEn": "kitanihon jidousya gakkou",
+      "address": "富山市五福4186",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://kitaniti.com/",
+      "lng": 137.183,
+      "lat": 36.70201
+    },
+    {
+      "id": "580411",
+      "name": "民宿瑞峯",
+      "nameEn": "Zuiho",
+      "address": "南砺市利賀村上百瀬748",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.0356,
+      "lat": 36.41864
+    },
+    {
+      "id": "399894",
+      "name": "夢の平コスモス荘",
+      "nameEn": "Yume no Taira Cosmos-so",
+      "address": "砺波市五谷160",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.city.tonami.toyama.jp/tonamisypher/www/section/detail.jsp?id=5032",
+      "lng": 137.0213,
+      "lat": 36.58736
+    },
+    {
+      "id": "399050",
+      "name": "柳田布尾山古墳館",
+      "nameEn": "Yanaida Nunooyama Mounded Tomb - Kofunkan",
+      "address": "氷見市柳田字布尾山34",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 136.9908,
+      "lat": 36.8237
+    },
+    {
+      "id": "580601",
+      "name": "遊覧船kansui",
+      "nameEn": "Pleasure boat kansui",
+      "address": "富山市入船町１",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.2124,
+      "lat": 36.70947
+    },
+    {
+      "id": "580774",
+      "name": "雷鳥荘",
+      "nameEn": "raityousou",
+      "address": "富山県中新川郡立山町室堂",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.5984,
+      "lat": 36.58446
+    },
+    {
+      "id": "580773",
+      "name": "雷鳥沢キャンプ場",
+      "nameEn": "Raityouzawa Campground",
+      "address": "富山県中新川郡立山町室堂",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.601,
+      "lat": 36.58658
+    },
+    {
+      "id": "61480",
+      "name": "立山センター",
+      "nameEn": "Tateyama center",
+      "address": "富山県中新川郡立山町芦峅寺室堂平",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.5973,
+      "lat": 36.57682
+    },
+    {
+      "id": "60811",
+      "name": "立山駅",
+      "nameEn": "Tateyama Station",
+      "address": "富山県中新川郡立山町千寿ヶ原２",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.chitetsu.co.jp/",
+      "lng": 137.4451,
+      "lat": 36.58324
+    },
+    {
+      "id": "580619",
+      "name": "立山駅前ロータリー",
+      "nameEn": "Tateyama station",
+      "address": "富山県中新川郡立山町芦峅寺",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.4453,
+      "lat": 36.58371
+    },
+    {
+      "id": "61482",
+      "name": "立山自然保護センター",
+      "nameEn": "Tateyama nature conservation center",
+      "address": "富山県中新川郡立山町芦峅寺室堂平",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://tateyama-shizenhogo-c.raicho-mimamori.net/",
+      "lng": 137.5962,
+      "lat": 36.5768
+    },
+    {
+      "id": "580769",
+      "name": "立山室堂地区(立山室堂ターミナル周辺)",
+      "nameEn": "MURODOU",
+      "address": "富山県中新川郡立山町芦峅寺室堂平",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.5954,
+      "lat": 36.57771
+    },
+    {
+      "id": "580413",
+      "name": "立山町まちなかファーム",
+      "nameEn": "MachinakaFarm",
+      "address": "中新川郡立山町五百石100-3",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.3169,
+      "lat": 36.66375
+    },
+    {
+      "id": "580412",
+      "name": "立山町元気交流ステーションみらいぶ",
+      "nameEn": "Miraibu",
+      "address": "中新川郡立山町前沢1196",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "lng": 137.3135,
+      "lat": 36.65909
+    },
+    {
+      "id": "398905",
+      "name": "椚山いろり館",
+      "nameEn": "Kunugiyama Irori-kan",
+      "address": "下新川郡入善町椚山1288-1",
+      "ssid": "TOYAMA Free Wi-Fi",
+      "url": "http://www.town.nyuzen.toyama.jp/kanko/shisetsu/bunka/irorikan.html",
+      "lng": 137.5147,
+      "lat": 36.94541
+    }
+  ]
+}

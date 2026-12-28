@@ -7,6 +7,7 @@
     "data:fetch": "node scripts/fetch-gtfs.mjs",
     "data:build": "node scripts/build-gtfs.mjs",
     "data:update": "node scripts/fetch-gtfs.mjs && node scripts/build-gtfs.mjs",
+    "data:wifi": "node scripts/fetch-wifi.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

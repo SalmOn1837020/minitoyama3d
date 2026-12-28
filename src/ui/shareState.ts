@@ -1,5 +1,5 @@
 import type { LightingMode } from '../map/lighting.ts';
-import type { MapDimension, ViewPresetKey } from '../map/createMap.ts';
+import type { MapDimension, ViewPresetKey } from '../map/viewPresets.ts';
 import type { WeatherMode } from '../render/WeatherOverlay.ts';
 
 export interface CameraState {
@@ -19,6 +19,7 @@ export interface ParsedShareState {
   buildings3d: boolean;
   mountains3d: boolean;
   simSec?: number;
+  lines?: string[];
   camera?: CameraState;
 }
 
@@ -57,6 +58,10 @@ export function parseShareState(search: string): ParsedShareState {
 
   const dimRaw = p.get('dim');
   const dimension: MapDimension = dimRaw === '2d' ? '2d' : '3d';
+  const linesRaw = p.get('lines');
+  const lines = linesRaw
+    ? [...new Set(linesRaw.split(',').map((s) => s.trim()).filter(Boolean))]
+    : undefined;
 
   return {
     dimension,
@@ -67,12 +72,14 @@ export function parseShareState(search: string): ParsedShareState {
     buildings3d: p.get('bldg') !== '0',
     mountains3d: p.get('mt') !== '0',
     simSec: numParam(p, 't', 19800, 84600),
+    ...(lines && lines.length > 0 ? { lines } : {}),
     camera,
   };
 }
 
 export type ShareStateInput = Omit<ParsedShareState, 'dimension'> & {
   dimension?: MapDimension;
+  allLineCodes?: readonly string[];
 };
 
 export function buildShareUrl(baseHref: string, state: ShareStateInput): string {
@@ -85,6 +92,10 @@ export function buildShareUrl(baseHref: string, state: ShareStateInput): string 
   if (state.weather !== 'auto') u.searchParams.set('weather', state.weather);
   if (!state.buildings3d) u.searchParams.set('bldg', '0');
   if (!state.mountains3d) u.searchParams.set('mt', '0');
+  if (state.lines && state.lines.length > 0) {
+    const isAll = state.allLineCodes && state.allLineCodes.every((c) => state.lines!.includes(c));
+    if (!isAll) u.searchParams.set('lines', state.lines.join(','));
+  }
   if (!state.liveMode && state.simSec !== undefined) {
     u.searchParams.set('t', String(Math.round(state.simSec)));
   }
