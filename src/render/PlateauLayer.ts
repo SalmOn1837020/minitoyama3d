@@ -6,6 +6,7 @@ import { getSunVector, type LightingPhase } from '../map/lighting';
 import {
   boundsIntersect,
   buildEnuFromGltfMatrix,
+  collectLoadedVisibleBounds,
   ecefToLlh,
   parseB3dm,
   PLATEAU_CITIES,
@@ -28,12 +29,12 @@ interface CityRuntime {
   status: 'idle' | 'loading' | 'ready' | 'failed';
   root: TilesetNode | null;
   baseUrl: string;
-  notifiedLoaded: boolean;
 }
 
 interface CachedTile {
   url: string;
   cityId: PlateauCityConfig['id'];
+  bounds: [number, number, number, number];
   group: THREE.Group;
   lastUsedMs: number;
   centerLng: number;
@@ -75,11 +76,15 @@ export class PlateauLayer implements mapboxgl.CustomLayerInterface {
   private pendingQueue: Array<{ cityId: PlateauCityConfig['id']; tile: SelectedPlateauTile }> = [];
   private visibleUrls = new Set<string>();
   private cities: CityRuntime[];
-  private onCityLoaded?: (cityId: PlateauCityConfig['id']) => void;
+  private onClipBoundsChange?: (boundsList: ReadonlyArray<readonly [number, number, number, number]>) => void;
+  private lastClipKey = '';
 
-  constructor(options?: { enabled?: boolean; onCityLoaded?: (cityId: PlateauCityConfig['id']) => void }) {
+  constructor(options?: {
+    enabled?: boolean;
+    onClipBoundsChange?: (boundsList: ReadonlyArray<readonly [number, number, number, number]>) => void;
+  }) {
     this.enabled = options?.enabled !== false;
-    this.onCityLoaded = options?.onCityLoaded;
+    this.onClipBoundsChange = options?.onClipBoundsChange;
     this.originMatrix = new THREE.Matrix4()
       .makeTranslation(this.originMercator.x, this.originMercator.y, this.originMercator.z)
       .scale(new THREE.Vector3(this.meterScale, -this.meterScale, this.meterScale));
@@ -107,13 +112,26 @@ export class PlateauLayer implements mapboxgl.CustomLayerInterface {
       status: 'idle',
       root: null,
       baseUrl: config.tilesetUrl.replace(/tileset\.json$/, ''),
-      notifiedLoaded: false,
     }));
   }
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
+    this.emitClipBounds();
     this.map?.triggerRepaint();
+  }
+
+  private emitClipBounds(): void {
+    if (!this.onClipBoundsChange) return;
+    const loadedBounds = new Map<string, readonly [number, number, number, number]>();
+    for (const [url, entry] of this.cache.entries()) {
+      loadedBounds.set(url, entry.bounds);
+    }
+    const activeBounds = collectLoadedVisibleBounds(this.visibleUrls, loadedBounds, this.enabled);
+    const key = activeBounds.map((b) => b.map((n) => n.toFixed(5)).join(',')).sort().join('|');
+    if (key === this.lastClipKey) return;
+    this.lastClipKey = key;
+    this.onClipBoundsChange(activeBounds);
   }
 
   setLighting(phase: LightingPhase, secOfDay: number): void {
@@ -218,6 +236,7 @@ export class PlateauLayer implements mapboxgl.CustomLayerInterface {
     const zoom = this.map.getZoom();
     if (zoom < MIN_PLATEAU_ZOOM) {
       this.visibleUrls.clear();
+      this.emitClipBounds();
       return;
     }
 
@@ -275,6 +294,7 @@ export class PlateauLayer implements mapboxgl.CustomLayerInterface {
       this.pumpQueue();
     }
     this.evictCache();
+    this.emitClipBounds();
   }
 
   private pumpQueue(): void {
@@ -325,6 +345,7 @@ export class PlateauLayer implements mapboxgl.CustomLayerInterface {
       const entry: CachedTile = {
         url: tile.url,
         cityId,
+        bounds: tile.bounds,
         group,
         lastUsedMs: performance.now(),
         centerLng: llh.lon,
@@ -339,12 +360,8 @@ export class PlateauLayer implements mapboxgl.CustomLayerInterface {
       this.scene.add(group);
       this.cache.set(tile.url, entry);
 
-      const city = this.cities.find((c) => c.config.id === cityId);
-      if (city && !city.notifiedLoaded) {
-        city.notifiedLoaded = true;
-        this.onCityLoaded?.(cityId);
-      }
       this.evictCache();
+      this.emitClipBounds();
       this.map?.triggerRepaint();
     } catch {
       this.failed.add(tile.url);
@@ -390,7 +407,13 @@ export class PlateauLayer implements mapboxgl.CustomLayerInterface {
   render(_gl: WebGL2RenderingContext, matrix: number[]): void {
     if (!this.enabled || !this.map || !this.renderer) return;
     const zoom = this.map.getZoom();
-    if (zoom < MIN_PLATEAU_ZOOM) return;
+    if (zoom < MIN_PLATEAU_ZOOM) {
+      if (this.visibleUrls.size > 0) {
+        this.visibleUrls.clear();
+        this.emitClipBounds();
+      }
+      return;
+    }
 
     const now = performance.now();
     if (now - this.lastSyncMs >= 250) {

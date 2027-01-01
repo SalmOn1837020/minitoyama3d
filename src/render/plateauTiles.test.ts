@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildEnuFromGltfMatrix,
+  collectLoadedVisibleBounds,
   ecefToLlh,
   parseB3dm,
   selectVisiblePlateauTiles,
@@ -116,4 +117,16 @@ test('selectVisiblePlateauTiles refines REPLACE hierarchy by zoom and clips to v
   assert.equal(close.length, 1);
   assert.equal(close[0].url, 'https://example.com/east.b3dm');
   assert.equal(close[0].minHeightM, 45);
+});
+
+test('collectLoadedVisibleBounds clips only loaded visible PLATEAU tiles and clears when disabled', () => {
+  const loaded = new Map<string, readonly [number, number, number, number]>([
+    ['a.b3dm', [137.0, 36.74, 137.01, 36.75]],
+    ['b.b3dm', [137.02, 36.74, 137.03, 36.75]],
+  ]);
+  const visible = new Set(['a.b3dm', 'not-loaded-yet.b3dm']);
+
+  assert.deepEqual(collectLoadedVisibleBounds(visible, loaded, true), [[137.0, 36.74, 137.01, 36.75]]);
+  assert.deepEqual(collectLoadedVisibleBounds(visible, loaded, false), []);
+  assert.deepEqual(collectLoadedVisibleBounds(new Set(), loaded, true), []);
 });

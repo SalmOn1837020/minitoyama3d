@@ -24,6 +24,11 @@ export const VIEW_PRESETS: Record<
 const TERRAIN_SOURCE_ID = 'toyama-terrain';
 const STATION_HIT_RADIUS = { rail: 20, tram: 18 } as const;
 
+// MapLibre GL 6 stamps non-configurable _classRegistryKey onto global Set/Error, breaking Mapbox GL's worker serializer.
+export function isMapboxSerializerPolluted(): boolean {
+  return '_classRegistryKey' in Set || '_classRegistryKey' in Error;
+}
+
 export class MapboxAuthorizationError extends Error {
   constructor() {
     super('Mapbox の地図を利用する権限がありません。');
@@ -333,6 +338,7 @@ export async function createToyamaMap(
       minzoom: 12.5,
       layout: {
         'clip-layer-types': ['model'],
+        'clip-layer-scope': ['basemap'],
       },
     });
 

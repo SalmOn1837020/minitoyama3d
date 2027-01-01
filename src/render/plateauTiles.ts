@@ -46,6 +46,20 @@ export interface SelectedPlateauTile {
   distSq: number;
 }
 
+export function collectLoadedVisibleBounds(
+  visibleUrls: ReadonlySet<string>,
+  loadedBoundsByUrl: ReadonlyMap<string, readonly [number, number, number, number]>,
+  enabled: boolean,
+): Array<readonly [number, number, number, number]> {
+  if (!enabled || visibleUrls.size === 0) return [];
+  const result: Array<readonly [number, number, number, number]> = [];
+  for (const url of visibleUrls) {
+    const b = loadedBoundsByUrl.get(url);
+    if (b) result.push(b);
+  }
+  return result;
+}
+
 export function boundsIntersect(
   a: readonly [number, number, number, number],
   b: readonly [number, number, number, number],

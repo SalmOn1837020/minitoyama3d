@@ -1,15 +1,15 @@
 import 'mapbox-gl/dist/mapbox-gl.css';
-import 'maplibre-gl/dist/maplibre-gl.css';
 import mapboxgl from 'mapbox-gl';
 import {
   createToyamaMap,
+  isMapboxSerializerPolluted,
   MapboxAuthorizationError,
   VIEW_PRESETS,
   type MapDimension,
   type ToyamaMap3DHandle,
   type ViewPresetKey,
 } from './map/createMap';
-import { createToyamaMap2D, type ToyamaMap2DHandle } from './map/createMap2d';
+import type { ToyamaMap2DHandle } from './map/createMap2d';
 import {
   DEFAULT_MAP_FOV,
   FollowCamera,
@@ -19,7 +19,6 @@ import {
 } from './map/followCamera';
 import { resolveLightingPhase, type LightingMode } from './map/lighting';
 import { PlateauLayer } from './render/PlateauLayer';
-import { PLATEAU_CITIES } from './render/plateauTiles';
 import { TramLayer } from './render/TramLayer';
 import { Vehicle2DLayer } from './render/Vehicle2DLayer';
 import {
@@ -640,15 +639,9 @@ async function boot(): Promise<void> {
         selectStation,
         handleEmptyMapClick,
       );
-      const loadedPlateauCities = new Set<string>();
       const nextPlateau = new PlateauLayer({
         enabled: buildings3dEnabled,
-        onCityLoaded: (cityId) => {
-          loadedPlateauCities.add(cityId);
-          handle3d.setPlateauClipBounds(
-            PLATEAU_CITIES.filter((c) => loadedPlateauCities.has(c.id)).map((c) => c.bounds),
-          );
-        },
+        onClipBoundsChange: (boundsList) => handle3d.setPlateauClipBounds(boundsList),
       });
       handle3d.map.addLayer(nextPlateau);
       next3dLayer.setRailDiagram(handle3d.railDiagram);
@@ -660,6 +653,8 @@ async function boot(): Promise<void> {
       return handle3d;
     }
 
+    // Load MapLibre lazily so its global Set/Error _classRegistryKey tags never pollute 3D Mapbox sessions.
+    const { createToyamaMap2D } = await import('./map/createMap2d');
     const handle2d = await createToyamaMap2D(
       mapEl,
       dataset,
@@ -797,6 +792,31 @@ async function boot(): Promise<void> {
       return false;
     }
 
+    // Once MapLibre GL 6 has loaded in this tab, global Set/Error carry non-configurable _classRegistryKey;
+    // reload cleanly into 3D with preserved view/camera so Mapbox GL's worker serializer runs unpolluted.
+    if (nextDim === '3d' && isMapboxSerializerPolluted()) {
+      const c = mapHandle.map.getCenter();
+      const nextUrl = buildShareUrl(window.location.href, {
+        dimension: '3d',
+        liveMode,
+        view: activeView,
+        light: lightMode,
+        weather: weatherMode,
+        buildings3d: buildings3dEnabled,
+        mountains3d: mountains3dEnabled,
+        simSec: liveMode ? undefined : getJstParts(simEpochMs).secOfDay,
+        camera: {
+          lng: c.lng,
+          lat: c.lat,
+          zoom: mapHandle.map.getZoom(),
+          pitch: saved3dAngles.pitch,
+          bearing: saved3dAngles.bearing,
+        },
+      });
+      window.location.assign(nextUrl);
+      return true;
+    }
+
     switchingDimension = true;
     const prevDim = activeDimension;
     const prevCenter = mapHandle.map.getCenter();
@@ -901,14 +921,7 @@ async function boot(): Promise<void> {
   }
 
   function updateLightButtons(): void {
-    for (const btn of dimButtons) {
-    btn.addEventListener('click', () => {
-      const nextDim = btn.dataset.dim as MapDimension;
-      void switchMapDimension(nextDim);
-    });
-  }
-
-  for (const btn of lightButtons) {
+    for (const btn of lightButtons) {
       const match = btn.dataset.light === lightMode;
       btn.classList.toggle('is-active', match);
       btn.setAttribute('aria-pressed', String(match));
